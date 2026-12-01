@@ -1,103 +1,92 @@
 "use client";
 
-import React, { useState } from "react";
-import Link from "next/link";
-import {
-  Receipt,
-  MessageSquare,
-  Zap,
-  MoreVertical,
-  Calendar,
-  Filter,
-  CheckCircle2,
-  Clock,
-  ExternalLink,
-  Loader2,
-  Share2,
-} from "lucide-react";
+import { useState } from "react";
+import { MessageSquare, X, Zap } from "lucide-react";
 import { usePropertyStore, useUiStore } from "@/lib/store";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api/client";
-import { formatINR, formatDate, cn } from "@/lib/utils";
+import { api, authStorage } from "@/lib/api/client";
+import { formatINR, formatDate } from "@/lib/utils";
 import { toast } from "sonner";
-import { QueryError, Skeleton } from "../layout/WorkspaceUI";
+import { PageHeading, QueryError, Skeleton } from "../layout/WorkspaceUI";
+import { TenantBalances } from "./MoneyWorkspace";
 
 export default function DuesLedgerTable() {
-  const { selectedPropertyId } = usePropertyStore();
-  const { setSelectedResidentForPayment } = useUiStore();
+  const propertyId = usePropertyStore((state) => state.selectedPropertyId) ?? undefined;
+  const setSelectedResidentForPayment = useUiStore((state) => state.setSelectedResidentForPayment);
   const queryClient = useQueryClient();
-
-  const [pagination, setPagination] = useState({ propertyId: selectedPropertyId, page: 1 });
-  const page = pagination.propertyId === selectedPropertyId ? pagination.page : 1;
+  const canRemind = ["OWNER", "ADMIN", "MANAGER"].includes(authStorage.getUser()?.activeOrganizationRole ?? "");
+  const [view, setView] = useState<"balances" | "billing">("balances");
+  const [status, setStatus] = useState("");
+  const [batch, setBatch] = useState<{ requestId: string; propertyId?: string }>();
+  const [pagination, setPagination] = useState({ scope: "", page: 1 });
+  const scope = JSON.stringify([propertyId, status]);
+  const page = pagination.scope === scope ? pagination.page : 1;
   const { data: duesData, isLoading, error, refetch } = useQuery({
-    queryKey: ["billing", selectedPropertyId, page],
-    queryFn: () => api.billing.list({ propertyId: selectedPropertyId ?? undefined, page, limit: 25 }),
+    queryKey: ["billing", propertyId, status, page],
+    queryFn: () => api.billing.list({ propertyId, page, status, limit: 25 }),
+    enabled: view === "billing",
   });
   const dues = duesData?.data ?? [];
-
-  const sendReminderMutation = useMutation({
-    mutationFn: async (residentId?: string) => {
-      return api.announcements.sendRentReminders({
-        propertyId: selectedPropertyId || undefined,
-        residentId,
-        channel: "WHATSAPP",
-      });
-    },
-    onSuccess: (result) => {
-      const status = `${result.remindersSent} reminders accepted · ${result.failedCount} failures`;
-      if (result.whatsappError) toast.error(result.whatsappError);
-      else toast.info(status);
-    },
-    onError: (err: any) => {
-      toast.error(err.message || "Failed to dispatch reminder");
+  const submit = useMutation({
+    mutationFn: (input: NonNullable<typeof batch>) => api.announcements.queueRentReminders({ ...input, channel: "WHATSAPP" }),
+  });
+  const batchStatus = useQuery({
+    queryKey: ["reminder-batch", batch?.requestId],
+    queryFn: ({ signal }) => api.announcements.reminderBatch(batch!.requestId, signal),
+    enabled: Boolean(batch && submit.isSuccess),
+    refetchInterval: (query) => {
+      const state = query.state.data?.state;
+      return state === "completed" || state === "failed" ? false : 2500;
     },
   });
-
+  const result = batchStatus.data?.result;
+  const terminal = batchStatus.data?.state === "completed" || batchStatus.data?.state === "failed";
   const handleBulkReminder = () => {
-    if (confirm("Send WhatsApp rent reminders to eligible tenants in this scope?")) sendReminderMutation.mutate();
+    if (!confirm("Send a WhatsApp rent reminder to every eligible tenant in the current property scope?")) return;
+    const input = { requestId: crypto.randomUUID(), propertyId };
+    setBatch(input);
+    submit.mutate(input);
   };
 
-  const handleCollect = (due: any) => {
-    setSelectedResidentForPayment({ ...due.resident, id: due.residentId, billingRecordId: due.id });
-  };
-
-  const handleWaiveDue = async (dueId: string) => {
-    if (confirm("Are you sure you want to cancel / waive this due?")) {
-      try {
-        await api.billing.cancel(dueId, "Manager waiver");
-      toast.success("Due successfully waived");
-      queryClient.invalidateQueries({ queryKey: ["billing"] });
-      void queryClient.invalidateQueries({ queryKey: ["money"] });
-      queryClient.invalidateQueries({ queryKey: ["dashboardMetrics"] });
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Could not waive the due.");
+  const waive = useMutation({
+    mutationFn: (dueId: string) => api.billing.cancel(dueId, "Manager waiver"),
+    onSuccess() {
+      toast.success("Due waived");
+      for (const key of ["billing", "money", "dashboardMetrics"]) {
+        void queryClient.invalidateQueries({ queryKey: [key] });
       }
-    }
-  };
+    },
+    onError(error) { toast.error(error.message); },
+  });
 
   return (
-    <div className="space-y-6 pb-20 animate-in fade-in duration-300">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+    <div className="space-y-4 pb-12">
+      <PageHeading title="Dues" description="Review tenant balances and billing records." action={canRemind ? <button className="workspace-button primary" onClick={handleBulkReminder} disabled={Boolean(batch && !terminal)}>
+        <MessageSquare className="size-4" /> Bulk WhatsApp reminder
+      </button> : undefined} />
+      {batch && <div className="workspace-card flex flex-wrap items-center justify-between gap-3 p-4 text-sm" role="status">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Billing records</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Accounts receivable ledger tracking overdue and upcoming liabilities
-          </p>
+          {submit.isPending && "Queuing reminders…"}
+          {submit.error && submit.error.message}
+          {submit.isSuccess && !terminal && (batchStatus.error?.message ?? "Reminders are being processed.")}
+          {result && `${result.whatsapp.accepted} accepted · ${result.whatsapp.failed} failed · ${result.whatsapp.skipped} skipped`}
+          {result?.whatsappError && <p className="mt-1 text-rose-700">{result.whatsappError}</p>}
+          {batchStatus.data?.state === "failed" && "The batch stopped before a delivery summary was available. Check WhatsApp history before resending."}
         </div>
-
-        <div className="flex items-center gap-3">
-          <button
-            onClick={handleBulkReminder}
-            disabled={sendReminderMutation.isPending}
-            className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-md shadow-emerald-500/20 transition cursor-pointer"
-          >
-            <MessageSquare className="h-4 w-4" />
-            <span>WhatsApp Bulk Reminder</span>
-          </button>
-        </div>
+        {submit.error && <button className="workspace-button" onClick={() => submit.mutate(batch)}>Retry submission</button>}
+        {terminal && <button className="workspace-icon" aria-label="Dismiss batch status" onClick={() => setBatch(undefined)}><X className="size-4" /></button>}
+      </div>}
+      <div className="workspace-tabs">
+        <button className="workspace-button" aria-pressed={view === "balances"} onClick={() => setView("balances")}>Tenant balances</button>
+        <button className="workspace-button" aria-pressed={view === "billing"} onClick={() => setView("billing")}>Billing records</button>
       </div>
-
+      {view === "balances" ? <TenantBalances /> : <>
+      <label className="flex items-center gap-3 text-sm">Billing status
+        <select className="workspace-button" value={status} onChange={(event) => setStatus(event.target.value)}>
+          <option value="">All</option>
+          {["ISSUED", "DUE", "PARTIALLY_PAID", "OVERDUE", "PAID", "CANCELLED", "DRAFT"].map((value) => <option value={value} key={value}>{value.replaceAll("_", " ")}</option>)}
+        </select>
+      </label>
       {error && <QueryError error={error} retry={() => void refetch()} />}
       {/* Table Section */}
       <div className="rounded-3xl bg-white border border-slate-200/80 shadow-xs overflow-hidden">
@@ -179,26 +168,16 @@ export default function DuesLedgerTable() {
                       <td className="py-4 px-6 text-right">
                         {balancePaise > 0 && <div className="flex items-center justify-end gap-2">
                           <button
-                            onClick={() => handleCollect(due)}
+                            onClick={() => setSelectedResidentForPayment({ ...due.resident, id: due.residentId, billingRecordId: due.id })}
                             className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
                           >
                             <Zap className="h-3 w-3" />
                             <span>Collect</span>
                           </button>
-                          <button
-                            onClick={() => sendReminderMutation.mutate(due.residentId)}
-                            title="Send WhatsApp Reminder"
-                            className="h-8 w-8 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-600 flex items-center justify-center transition cursor-pointer"
-                          >
-                            <MessageSquare className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            onClick={() => handleWaiveDue(due.id)}
-                            title="Waive Due"
-                            className="h-8 w-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition cursor-pointer"
-                          >
-                            <MoreVertical className="h-3.5 w-3.5" />
-                          </button>
+                          {canRemind && due.paidAmount === 0 && <button
+                            onClick={() => { if (confirm("Waive this unpaid charge?")) waive.mutate(due.id); }} disabled={waive.isPending}
+                            className="workspace-button"
+                          >Waive</button>}
                         </div>}
                       </td>
                     </tr>
@@ -210,9 +189,10 @@ export default function DuesLedgerTable() {
         </div>
       </div>
       {(page > 1 || duesData?.meta.hasMore) && <div className="flex justify-end gap-2">
-        <button className="workspace-button" disabled={page === 1} onClick={() => setPagination({ propertyId: selectedPropertyId, page: page - 1 })}>Previous</button>
-        <button className="workspace-button" disabled={!duesData?.meta.hasMore} onClick={() => setPagination({ propertyId: selectedPropertyId, page: page + 1 })}>Next</button>
+        <button className="workspace-button" disabled={page === 1} onClick={() => setPagination({ scope, page: page - 1 })}>Previous</button>
+        <button className="workspace-button" disabled={!duesData?.meta.hasMore} onClick={() => setPagination({ scope, page: page + 1 })}>Next</button>
       </div>}
+      </>}
     </div>
   );
 }

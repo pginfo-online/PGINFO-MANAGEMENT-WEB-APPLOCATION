@@ -12,22 +12,11 @@ import { PageHeading, QueryError, Skeleton } from "../layout/WorkspaceUI";
 
 export default function MoneyWorkspace() {
   const propertyId = usePropertyStore((state) => state.selectedPropertyId) ?? undefined;
-  const { setReceivePaymentOpen, setSelectedResidentForPayment } = useUiStore();
-  const [balanceId, setBalanceId] = useState("");
-  const [search, setSearch] = useState("");
-  const [pagination, setPagination] = useState({ scope: "", page: 1 });
-  const term = useDeferredValue(search.trim());
-  const scope = JSON.stringify([propertyId, term]);
-  const page = pagination.scope === scope ? pagination.page : 1;
+  const setReceivePaymentOpen = useUiStore((state) => state.setReceivePaymentOpen);
   const summary = useQuery({
     queryKey: ["money", "summary", propertyId],
     queryFn: ({ signal }) => api.money.summary(propertyId, signal),
   });
-  const dues = useQuery({
-    queryKey: ["money", "dues", propertyId, term, page],
-    queryFn: ({ signal }) => api.money.dues({ propertyId, search: term, page }, signal),
-  });
-
   return (
     <>
       <PageHeading title="Money" description="Review collections, expenses and tenant balances." action={<button className="workspace-button primary" onClick={() => setReceivePaymentOpen(true)}><Wallet className="size-4" /> Record payment</button>} />
@@ -48,6 +37,27 @@ export default function MoneyWorkspace() {
           ))}
         </div>
       )}
+      <TenantBalances />
+    </>
+  );
+}
+
+export function TenantBalances() {
+  const propertyId = usePropertyStore((state) => state.selectedPropertyId) ?? undefined;
+  const setSelectedResidentForPayment = useUiStore((state) => state.setSelectedResidentForPayment);
+  const [balanceId, setBalanceId] = useState("");
+  const [search, setSearch] = useState("");
+  const [pagination, setPagination] = useState({ scope: "", page: 1 });
+  const term = useDeferredValue(search.trim());
+  const scope = JSON.stringify([propertyId, term]);
+  const page = pagination.scope === scope ? pagination.page : 1;
+  const dues = useQuery({
+    queryKey: ["money", "dues", propertyId, term, page],
+    queryFn: ({ signal }) => api.money.dues({ propertyId, search: term, page }, signal),
+  });
+
+  return (
+    <>
       <section aria-labelledby="tenant-balances" className="workspace-card mt-6 p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold" id="tenant-balances">Tenant balances</h2>

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { usePropertyStore, useUiStore } from "@/lib/store";
 import { useQuery } from "@tanstack/react-query";
+import { availableBed } from "@/lib/room-availability";
 import { api } from "@/lib/api/client";
 import { formatINR, cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -23,13 +24,15 @@ export default function BedAvailabilityGrid() {
   const chooseProperty = useUiStore((state) => state.setPropertySelectorOpen);
   const propertyId = selectedPropertyId ?? "";
 
+  const [cursor, setCursor] = useState({ propertyId, page: 1 });
+  const page = cursor.propertyId === propertyId ? cursor.page : 1;
   const { data: rooms, isLoading, error, refetch } = useQuery({
-    queryKey: ["rooms", propertyId],
-    queryFn: () => (propertyId ? api.rooms.listByProperty(propertyId) : []),
+    queryKey: ["rooms", propertyId, "bed-grid", page],
+    queryFn: ({signal}) => api.rooms.page(propertyId, {page, limit: 24}, signal),
     enabled: !!propertyId,
   });
 
-  const roomList = rooms || [];
+  const roomList = rooms?.data ?? [];
 
   if (!propertyId) return <PageHeading title="Bed availability" description="Choose a property to see which beds are available." action={<button className="workspace-button primary" onClick={() => chooseProperty(true)}>Choose property</button>} />;
   if (isLoading) return <Skeleton layout="cards" count={6} />;
@@ -94,7 +97,7 @@ export default function BedAvailabilityGrid() {
               {/* Beds layout */}
               <div className="grid grid-cols-2 gap-2.5 pt-2">
                 {beds.map((b: any) => {
-                  const isVacant = b.status === "AVAILABLE";
+                  const isVacant = availableBed(room, b);
                   return (
                     <div
                       key={b.id}
@@ -124,18 +127,18 @@ export default function BedAvailabilityGrid() {
                               : "bg-rose-100 text-rose-800"
                           )}
                         >
-                          {b.status}
+                          {b.status === "AVAILABLE" && !isVacant ? "Rent disabled" : b.status}
                         </span>
                         {isVacant ? (
                           <Link
-                            href={`/people/tenants/addTenant?roomId=${room.id}&bedId=${b.id}`}
+                            href={`/people/tenants/addTenant?propertyId=${propertyId}&roomId=${room.id}&bedId=${b.id}`}
                             className="text-[11px] font-semibold text-blue-600 hover:underline mt-1 block"
                           >
                             + Allocate
                           </Link>
                         ) : (
                           <span className="text-[11px] text-slate-500 font-medium block truncate mt-0.5">
-                            Active Tenant
+                            {b.status === "OCCUPIED" ? "Occupied" : "Unavailable"}
                           </span>
                         )}
                       </div>
@@ -147,6 +150,11 @@ export default function BedAvailabilityGrid() {
           );
         })}
       </div>
+      {roomList.length === 0 && <p>No rooms on this page.</p>}
+      {(page > 1 || rooms?.meta.hasMore) && <nav className="flex justify-end gap-2" aria-label="Room pages">
+        <button className="workspace-button" disabled={page === 1} onClick={() => setCursor({propertyId, page: page - 1})}>Previous</button>
+        <button className="workspace-button" disabled={!rooms?.meta.hasMore} onClick={() => setCursor({propertyId, page: page + 1})}>Next</button>
+      </nav>}
     </div>
   );
 }

@@ -22,6 +22,7 @@ export default function WhatsAppView() {
         }}><Send className="size-4" />{reminders.isPending ? "Sending…" : "Send reminders"}</button>
         {reminders.error && <p className="text-sm text-rose-700" role="alert">{reminders.error.message}</p>}
         {reminders.data && <p className="text-sm text-slate-700" role="status">{reminders.data.remindersSent} accepted · {reminders.data.failedCount} failed</p>}
+        {reminders.data?.whatsappError && <p className="text-sm text-rose-700" role="alert">{reminders.data.whatsappError}</p>}
       </section>
     </>
   );

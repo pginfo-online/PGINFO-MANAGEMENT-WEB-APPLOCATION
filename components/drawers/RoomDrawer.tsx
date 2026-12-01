@@ -1,4 +1,5 @@
 "use client";
+import { availableBed } from "@/lib/room-availability";
 
 import React, { useState } from "react";
 import Link from "next/link";
@@ -28,7 +29,7 @@ import {
 } from "lucide-react";
 import { formatINR, cn } from "@/lib/utils";
 import { api } from "@/lib/api/client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useUiStore } from "@/lib/store";
 
@@ -45,7 +46,7 @@ interface RoomDrawerProps {
 export default function RoomDrawer({
   isOpen,
   onClose,
-  room,
+  room: summary,
   allRooms = [],
   onSelectRoom,
   onOpenChooseBeds,
@@ -58,10 +59,18 @@ export default function RoomDrawer({
   const [activeTab, setActiveTab] = useState<"Room" | "Tenants" | "Activity Log">("Room");
   const [isFabMenuOpen, setIsFabMenuOpen] = useState(false);
 
+  const details = useQuery({queryKey: ["room", summary?.id], queryFn: () => api.rooms.get(summary.id), enabled: isOpen && !!summary});
+  const room = details.data ?? summary;
+  const timeline = useQuery({
+    queryKey: ["room", summary?.id, "activity"],
+    queryFn: ({signal}) => api.dashboard.activity("Room", summary.id, signal),
+    enabled: isOpen && !!summary && activeTab === "Activity Log",
+  });
   // Mutations for actions
   const disableRentMutation = useMutation({
-    mutationFn: () => api.rooms.toggleDisableRent(room.id),
+    mutationFn: () => api.rooms.update(room.id, {isDisabledForRent: !room.isDisabledForRent}),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["room", room.id] });
       queryClient.invalidateQueries({ queryKey: ["rooms"] });
       queryClient.invalidateQueries({ queryKey: ["inventoryStats"] });
       toast.success(
@@ -77,8 +86,9 @@ export default function RoomDrawer({
   });
 
   const publishMutation = useMutation({
-    mutationFn: () => api.rooms.togglePublish(room.id),
+    mutationFn: () => api.rooms.update(room.id, {isPublished: !room.isPublished}),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["room", room.id] });
       queryClient.invalidateQueries({ queryKey: ["rooms"] });
       toast.success(
         room.isPublished
@@ -95,9 +105,11 @@ export default function RoomDrawer({
   const deleteRoomMutation = useMutation({
     mutationFn: () => api.rooms.delete(room.id),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["room", room.id] });
       queryClient.invalidateQueries({ queryKey: ["rooms"] });
       queryClient.invalidateQueries({ queryKey: ["inventoryStats"] });
-      toast.success(`Room ${room.roomNumber} deleted successfully`);
+      queryClient.invalidateQueries({queryKey: ["properties"]});
+      toast.success(`Room ${room.roomNumber} archived`);
       setIsFabMenuOpen(false);
       onClose();
     },
@@ -122,7 +134,7 @@ export default function RoomDrawer({
     b.status === "RESERVED" ||
     (b.residents && b.residents.length > 0);
   const occupiedBeds = beds.filter(isBedOccupied);
-  const vacantBeds = beds.filter((b: any) => !isBedOccupied(b));
+  const vacantBeds = beds.filter((b: any) => availableBed(room, b));
 
   // Residents list from beds
   const residentsList = beds.flatMap((b: any) =>
@@ -432,6 +444,7 @@ export default function RoomDrawer({
                     Active Tenants ({residentsList.length})
                   </h4>
                   <button
+                    disabled={!vacantBeds.length}
                     onClick={() => onOpenChooseBeds?.(room)}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#2F54EB] text-white text-xs font-semibold shadow-xs hover:bg-blue-700 transition cursor-pointer"
                   >
@@ -501,28 +514,11 @@ export default function RoomDrawer({
             {activeTab === "Activity Log" && (
               <div className="space-y-4 animate-in fade-in duration-200">
                 <h4 className="text-sm font-bold text-slate-900">Room Timeline</h4>
-                <div className="relative pl-6 space-y-4 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200 text-xs">
-                  <div className="relative">
-                    <span className="absolute -left-6 top-1 h-2.5 w-2.5 rounded-full bg-blue-600 ring-4 ring-white" />
-                    <p className="font-semibold text-slate-900">Room Inventory Active</p>
-                    <p className="text-slate-400 text-[11px] mt-0.5">
-                      Configured with {beds.length} beds on {room.floor || "Ground Floor"}.
-                    </p>
-                  </div>
-                  <div className="relative">
-                    <span className="absolute -left-6 top-1 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-4 ring-white" />
-                    <p className="font-semibold text-slate-900">Occupancy Verified</p>
-                    <p className="text-slate-400 text-[11px] mt-0.5">
-                      {occupiedBeds.length} of {beds.length} beds allocated.
-                    </p>
-                  </div>
-                  <div className="relative">
-                    <span className="absolute -left-6 top-1 h-2.5 w-2.5 rounded-full bg-slate-300 ring-4 ring-white" />
-                    <p className="font-semibold text-slate-900">Cleaning Checklist</p>
-                    <p className="text-slate-400 text-[11px] mt-0.5">
-                      Routine weekly sanitization performed.
-                    </p>
-                  </div>
+                <div className="space-y-3 text-sm">
+                  {timeline.isPending && <p>Loading activity…</p>}
+                  {timeline.isError && <button onClick={() => void timeline.refetch()}>Retry loading activity</button>}
+                  {timeline.data?.data.map(event => <p key={event.id}>{event.action.replaceAll(/[._]/g, " ")} · {new Date(event.createdAt).toLocaleString()}</p>)}
+                  {timeline.isSuccess && !timeline.data.data.length && <p>No activity recorded.</p>}
                 </div>
               </div>
             )}
@@ -539,6 +535,7 @@ export default function RoomDrawer({
                 />
                 <div className="absolute bottom-16 right-6 z-50 w-52 rounded-2xl bg-[#2F54EB] text-white shadow-2xl p-1.5 space-y-0.5 border border-blue-400/30 animate-in slide-in-from-bottom-2 duration-150">
                   <button
+                    disabled={!vacantBeds.length}
                     onClick={() => {
                       setIsFabMenuOpen(false);
                       onOpenChooseBeds?.(room);

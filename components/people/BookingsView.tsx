@@ -1,6 +1,9 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import AllocationFields, {useAllocationInventory} from "../tenants/AllocationFields";
+import {useDebouncedValue} from "@/lib/use-debounced-value";
+import React, { useState } from "react";
 import Link from "next/link";
 import { Ban, CalendarDays, Phone, Plus, Search, UserCheck } from "lucide-react";
 import { usePropertyStore } from "@/lib/store";
@@ -22,27 +25,17 @@ export default function BookingsView() {
   const { selectedPropertyId } = usePropertyStore();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
-  const [pagination, setPagination] = useState({ propertyId: selectedPropertyId, page: 1 });
-  const page = selectedPropertyId === pagination.propertyId ? pagination.page : 1;
-
+  const [creating, setCreating] = useState(false);
+  const term = useDebouncedValue(search.trim());
+  const scope = JSON.stringify([selectedPropertyId, statusFilter, term]);
+  const [pagination, setPagination] = useState({scope, page: 1});
+  const page = scope === pagination.scope ? pagination.page : 1;
   const bookingsQuery = useQuery({
-    queryKey: ["bookings", selectedPropertyId, page],
-    queryFn: () => api.bookings.list({ propertyId: selectedPropertyId ?? undefined, page }),
+    queryKey: ["bookings", scope, page],
+    queryFn: ({signal}) => api.bookings.list({propertyId: selectedPropertyId ?? undefined,
+      status: statusFilter === "ALL" ? undefined : statusFilter, search: term, page}, signal),
   });
-
-  const bookings = useMemo(() => {
-    const list = bookingsQuery.data?.data ?? [];
-    return list.filter((b: any) => {
-      if (statusFilter !== "ALL" && b.status !== statusFilter) return false;
-      if (search.trim()) {
-        const s = search.trim().toLowerCase();
-        const matchName = b.guestName?.toLowerCase().includes(s);
-        const matchMobile = b.guestMobile?.includes(s);
-        if (!matchName && !matchMobile) return false;
-      }
-      return true;
-    });
-  }, [bookingsQuery.data?.data, search, statusFilter]);
+  const bookings = bookingsQuery.data?.data ?? [];
 
   const cancelBookingMutation = useMutation({
     mutationFn: (id: string) => api.bookings.cancel(id),
@@ -57,7 +50,7 @@ export default function BookingsView() {
     },
   });
 
-  if (bookingsQuery.isPending) return <Skeleton layout="cards" count={4} />;
+
   if (bookingsQuery.error) {
     return <QueryError error={bookingsQuery.error} retry={() => void bookingsQuery.refetch()} />;
   }
@@ -68,13 +61,15 @@ export default function BookingsView() {
         title="Room Reservations & Bookings"
         description="Track pre-move-in bed holds with advance token amounts."
         action={
-          <Link href="/people/tenants/addTenant" className="workspace-button primary">
+          <button onClick={() => setCreating(true)} className="workspace-button primary">
             <Plus className="size-4" />
             <span>New Reservation</span>
-          </Link>
+          </button>
         }
       />
 
+      {creating && <ReservationForm propertyId={selectedPropertyId ?? ""} close={() => setCreating(false)} />}
+      {bookingsQuery.isPending && <Skeleton layout="cards" count={2} />}
       {/* Search & Status Filter */}
       <div className="flex flex-wrap items-center gap-3">
         <label className="workspace-search max-w-sm">
@@ -134,7 +129,7 @@ export default function BookingsView() {
                   {bookings.map((b: any) => {
                     const badgeClass =
                       statusStyles[b.status] ?? "bg-slate-100 text-slate-700 border-slate-200";
-                    const checkInHref = `/people/tenants/addTenant?name=${encodeURIComponent(b.guestName || "")}&mobile=${encodeURIComponent(b.guestMobile || "")}${b.propertyId ? `&propertyId=${b.propertyId}` : ""}${b.roomId ? `&roomId=${b.roomId}` : ""}${b.bedId ? `&bedId=${b.bedId}` : ""}`;
+                    const checkInHref = `/people/tenants/addTenant?bookingId=${encodeURIComponent(b.id)}&name=${encodeURIComponent(b.guestName || "")}&mobile=${encodeURIComponent(b.guestMobile || "")}${b.propertyId ? `&propertyId=${b.propertyId}` : ""}${b.roomId ? `&roomId=${b.roomId}` : ""}${b.bedId ? `&bedId=${b.bedId}` : ""}`;
                     return (
                       <tr key={b.id} className="hover:bg-slate-50/70 transition">
                         <td className="py-3.5 px-5 font-semibold text-slate-900">
@@ -208,7 +203,7 @@ export default function BookingsView() {
             {bookings.map((b: any) => {
               const badgeClass =
                 statusStyles[b.status] ?? "bg-slate-100 text-slate-700 border-slate-200";
-              const checkInHref = `/people/tenants/addTenant?name=${encodeURIComponent(b.guestName || "")}&mobile=${encodeURIComponent(b.guestMobile || "")}${b.propertyId ? `&propertyId=${b.propertyId}` : ""}${b.roomId ? `&roomId=${b.roomId}` : ""}${b.bedId ? `&bedId=${b.bedId}` : ""}`;
+              const checkInHref = `/people/tenants/addTenant?bookingId=${encodeURIComponent(b.id)}&name=${encodeURIComponent(b.guestName || "")}&mobile=${encodeURIComponent(b.guestMobile || "")}${b.propertyId ? `&propertyId=${b.propertyId}` : ""}${b.roomId ? `&roomId=${b.roomId}` : ""}${b.bedId ? `&bedId=${b.bedId}` : ""}`;
               return (
                 <article key={b.id} className="workspace-card p-5 space-y-3">
                   <div className="flex items-start justify-between gap-2">
@@ -255,14 +250,14 @@ export default function BookingsView() {
           <button
             className="workspace-button"
             disabled={page === 1}
-            onClick={() => setPagination({ propertyId: selectedPropertyId, page: page - 1 })}
+            onClick={() => setPagination({ scope, page: page - 1 })}
           >
             Previous
           </button>
           <button
             className="workspace-button"
             disabled={!bookingsQuery.data?.meta.hasMore}
-            onClick={() => setPagination({ propertyId: selectedPropertyId, page: page + 1 })}
+            onClick={() => setPagination({ scope, page: page + 1 })}
           >
             Next
           </button>
@@ -270,4 +265,40 @@ export default function BookingsView() {
       )}
     </div>
   );
+}
+
+function ReservationForm({propertyId, close}: {propertyId: string; close: () => void}) {
+  const client = useQueryClient();
+  const [allocation, change] = useState({propertyId, roomId: "", bedId: ""});
+  const inventory = useAllocationInventory(allocation);
+  const valid = inventory.property.isSuccess && (!allocation.roomId || !!inventory.selectedRoom) &&
+    (!allocation.bedId || inventory.beds.some(b => b.id === allocation.bedId));
+  const save = useMutation({
+    mutationFn: (form: FormData) => api.bookings.create({
+      propertyId: allocation.propertyId, roomId: allocation.roomId || undefined, bedId: allocation.bedId || undefined,
+      guestName: String(form.get("name")).trim(), guestMobile: form.get("mobile"), expectedMoveIn: form.get("date"),
+    }),
+    onSuccess() {
+      for (const key of ["bookings", "rooms", "room", "inventoryStats", "dashboardMetrics"])
+        void client.invalidateQueries({queryKey: [key]});
+      toast.success("Reservation created"); close();
+    },
+  });
+  return <Dialog.Root open onOpenChange={open => {if (!open && !save.isPending) close();}}>
+    <Dialog.Portal><Dialog.Overlay className="workspace-overlay"/><Dialog.Content className="workspace-dialog">
+      <Dialog.Title className="font-semibold">New reservation</Dialog.Title>
+      <Dialog.Description className="text-sm text-slate-600">Reserve a stay and optionally hold a bed until check-in.</Dialog.Description>
+      <form className="workspace-form mt-4" onSubmit={event => {event.preventDefault(); if (valid && !save.isPending) save.mutate(new FormData(event.currentTarget));}}>
+        <fieldset disabled={save.isPending} className="space-y-3">
+          <AllocationFields value={allocation} change={change} inventory={inventory}/>
+          <label>Guest name<input name="name" minLength={2} required /></label>
+          <label>Mobile<input name="mobile" type="tel" pattern="[6-9][0-9]{9}" required /></label>
+          <label>Expected move-in<input type="date" name="date" required /></label>
+        </fieldset>
+        {save.error && <p role="alert">{save.error.message}</p>}
+        <div className="mt-4 flex justify-end gap-2"><button type="button" className="workspace-button" disabled={save.isPending} onClick={close}>Cancel</button>
+          <button className="workspace-button primary" disabled={!valid || save.isPending}>Reserve</button></div>
+      </form>
+    </Dialog.Content></Dialog.Portal>
+  </Dialog.Root>;
 }

@@ -341,8 +341,17 @@ async function request<T>(
     return res.json();
   }
 
+  if (contentType?.includes("application/pdf")) return res.blob() as Promise<T>;
   return res.text() as unknown as T;
 }
+
+export type ReminderBatchResult = {
+  remindersSent: number;
+  failedCount: number;
+  failedResidentIds: string[];
+  whatsapp: { accepted: number; failed: number; skipped: number };
+  whatsappError?: string | null;
+};
 
 // ─────────────────────────────────────────────────────────────
 // Typed API Endpoints
@@ -360,7 +369,8 @@ interface RoomSummary {
   floor?: string;
   sharingType?: string;
   rentAmount?: number;
-  beds?: { status: string }[];
+  isDisabledForRent?: boolean;
+  beds?: { status: string; isDisabledForRent?: boolean }[];
 }
 
 export interface DuePackageInput {
@@ -379,7 +389,42 @@ export interface DuePackage extends DuePackageInput {
   version: number;
 }
 
+interface CashfreeCollections {
+  summary: {
+    payments: { status: string; _count: number; _sum: { amount: number | null } }[];
+    splits: { status: string; _sum: { ownerAmount: number | null; commissionAmount: number | null } }[];
+    refunds: { status: string; _sum: { amount: number | null } }[];
+    bankSettlements: { status: string; amount: number; count: number }[];
+  };
+}
+export type RentMandate = {
+  id: string;
+  propertyId: string;
+  cashfreeSubscriptionId?: string | null;
+  gatewayStatusAt?: string | null;
+  status: string;
+  rentAmount: number;
+  billingDay: number;
+  tenureMonths: number;
+  mandateChannel: string;
+  paidCount: number;
+  shortUrl?: string | null;
+  nextChargeDate?: string | null;
+  failureReason?: string | null;
+};
+export type CashfreeCollection = {
+  id: string;
+  status: string;
+  amount: number;
+  capturedAt: string | null;
+  createdAt: string;
+  gatewayRefundedAmount: number;
+  resident: { firstName: string };
+  cashfreeSplit: { ownerAmount: number; status: string } | null;
+};
+
 interface PayoutAccount {
+  businessType?: string;
   id: string;
   beneficiaryName: string;
   businessName: string;
@@ -388,7 +433,8 @@ interface PayoutAccount {
   status: string;
   kycStatus: string;
   property?: { id: string; name: string };
-  metadata?: { routeProductId?: string };
+  cashfreeVendorId?: string | null;
+  cashfreeVendorStatus?: string | null;
 }
 
 export interface Lead {
@@ -622,9 +668,9 @@ export const api = {
 
   // Dashboard
   dashboard: {
-    activity: (entityType: "Resident" | "Room" | "Property", entityId: string, signal?: AbortSignal) =>
+    activity: (entityType: "Resident" | "Room" | "Property", entityId: string, signal?: AbortSignal, page = 1) =>
       request<OffsetPage<{ id: string; action: string; createdAt: string }>>(
-        `/dashboard/activity?${queryString({ entityType, entityId })}`, { signal }
+        `/dashboard/activity?${queryString({ entityType, entityId, page })}`, { signal }
       ),
     getMetrics: (propertyId?: string, period?: { month: number; year: number; fy?: "true" }, signal?: AbortSignal) => {
       const q = `?${queryString({ propertyId, ...period })}`;
@@ -678,6 +724,9 @@ export const api = {
 
   // Properties
   properties: {
+    selector: (params: {search?: string; page?: number; limit?: number} = {}, signal?: AbortSignal) =>
+      request<OffsetPage<{id: string; name: string; type: string; city?: string; roomCount: number}>>(
+        `/properties?${queryString({...params, view: "selector"})}`, {signal}),
     list: (params?: { search?: string; status?: string; type?: string; page?: number; limit?: number }) => {
       const sp = new URLSearchParams();
       if (params?.search) sp.set("search", params.search);
@@ -714,11 +763,17 @@ export const api = {
 
   money: {
     reminder: (id: string, signal?: AbortSignal) =>
-      request<{ totalDues: number; paymentLink: string | null; message: string; resident: { firstName: string; mobile: string; whatsappNumber?: string; parentPhone?: string; parentName?: string } }>(
+      request<{ totalDues: number; paymentLink: string | null; expiresAt: string | null; message: string; resident: { firstName: string; mobile: string; whatsappNumber?: string; parentPhone?: string; parentName?: string } }>(
         `/money/residents/${id}/reminder`, { signal }
       ),
+    sendPaymentLink: (id: string) =>
+      request<{ success: boolean; error?: string }>(`/money/residents/${id}/payment-link/whatsapp`, { method: "POST" }),
     createPaymentLink: (id: string) =>
-      request<{ paymentLink: string }>(`/money/residents/${id}/payment-link`, { method: "POST" }),
+      request<{ paymentLink: string; expiresAt: string }>(`/money/residents/${id}/payment-link`, { method: "POST" }),
+    createPaymentQr: (id: string) =>
+      request<{ paymentLink: string; expiresAt: string; qrImageUrl: string; amount: number }>(
+        `/money/residents/${id}/payment-qr`, { method: "POST" },
+      ),
     saveRemark: (id: string, description: string) =>
       request(`/money/residents/${id}/remarks`, { method: "POST", body: JSON.stringify({ description }) }),
     offerDiscount: (id: string, offer: { amount: number; validTill: string; minimumPayment: "FULL" | "CUSTOM"; minimumAmount?: number; description: string }) =>
@@ -748,7 +803,8 @@ export const api = {
 
   // Rooms & Beds
   rooms: {
-    page: (propertyId: string, params: { search?: string; page?: number; limit?: number; floor?: string; vacancy?: string }, signal?: AbortSignal) =>
+    floors: (propertyId: string, signal?: AbortSignal) => request<string[]>(`/properties/${propertyId}/room-floors`, {signal}),
+    page: (propertyId: string, params: { search?: string; page?: number; limit?: number; floor?: string; vacancy?: string; inventory?: string; renting?: string; occupancy?: string; verified?: string; order?: string; direction?: string; sharingType?: string; unitType?: string; gender?: string }, signal?: AbortSignal) =>
       request<OffsetPage<RoomSummary>>(`/properties/${propertyId}/rooms-page?${queryString(params)}`, { signal }),
     listByProperty: (propertyId: string) =>
       request<any[]>(`/properties/${propertyId}/rooms`),
@@ -902,12 +958,14 @@ export const api = {
     list: (params?: {
       residentId?: string;
       propertyId?: string;
+      search?: string;
       status?: string;
       mode?: string;
       page?: number;
       limit?: number;
-    }) => {
+    }, signal?: AbortSignal) => {
       const sp = new URLSearchParams();
+      if (params?.search) sp.set("search", params.search);
       if (params?.residentId) sp.set("residentId", params.residentId);
       if (params?.propertyId) sp.set("propertyId", params.propertyId);
       if (params?.status) sp.set("status", params.status);
@@ -915,7 +973,7 @@ export const api = {
       if (params?.page) sp.set("page", String(params.page));
       if (params?.limit) sp.set("limit", String(params.limit || 50));
       const qs = sp.toString() ? `?${sp.toString()}` : "";
-      return request<{ data: any[]; meta: any }>(`/payments${qs}`);
+      return request<{ data: any[]; meta: any }>(`/payments${qs}`, { signal });
     },
     record: (data: {
       residentId: string;
@@ -930,6 +988,7 @@ export const api = {
         method: "POST",
         body: JSON.stringify(data),
       }),
+    receiptPdf: (id: string, signal?: AbortSignal) => request<Blob>(`/payments/${id}/receipt.pdf`, { signal, cache: "no-store" }),
     getReceipt: (id: string) => request<any>(`/payments/${id}/receipt`),
   },
 
@@ -1066,8 +1125,8 @@ export const api = {
 
   // Bookings
   bookings: {
-    list: (params: { propertyId?: string; page: number }) =>
-      request<OffsetPage<any>>(`/bookings?${queryString(params)}`),
+    list: (params: { propertyId?: string; page: number; search?: string; status?: string }, signal?: AbortSignal) =>
+      request<OffsetPage<any>>(`/bookings?${queryString(params)}`, {signal}),
     create: (data: any) =>
       request<any>("/bookings", {
         method: "POST",
@@ -1112,15 +1171,43 @@ export const api = {
       }),
     send: (id: string) =>
       request<any>(`/announcements/${id}/send`, { method: "POST" }),
+    queueRentReminders: (data: { requestId: string; propertyId?: string; residentIds?: string[]; channel: "WHATSAPP" }) =>
+      request<{ requestId: string }>("/announcements/reminders/rent/batches", {
+        method: "POST", body: JSON.stringify(data),
+      }),
+    reminderBatch: (id: string, signal?: AbortSignal) =>
+      request<{ state: string; result: ReminderBatchResult | null }>(`/announcements/reminders/rent/batches/${id}`, { signal }),
     sendRentReminders: (data: { propertyId?: string; residentId?: string; residentIds?: string[]; kind?: "rent" | "autopay"; channel: "WHATSAPP" | "EMAIL" | "BOTH" }) =>
-      request<{ remindersSent: number; failedCount: number; whatsappError?: string }>("/announcements/reminders/rent", {
+      request<ReminderBatchResult>("/announcements/reminders/rent", {
         method: "POST",
         body: JSON.stringify(data),
       }),
   },
 
   // Payouts & Banks
+  autopay: {
+    list: (tenantId: string) => request<OffsetPage<RentMandate>>(
+      `/rent/mandates?${queryString({ tenantId, limit: 20 })}`,
+    ),
+    create: (input: { tenantId: string; rentAmount: number; billingDay: number; tenureMonths: number; mandateChannel: string }) =>
+      request<{ shortUrl: string }>("/rent/mandates/create", {
+        method: "POST", body: JSON.stringify({ ...input, sendWhatsAppNotification: false }),
+      }),
+    resend: (id: string) => request<{ notificationSent: boolean; notificationError?: string }>(
+      `/rent/mandates/${id}/resend-invite`, { method: "POST" },
+    ),
+    cancel: (id: string) => request(`/rent/mandates/${id}/cancel`, { method: "POST" }),
+  },
+
   payouts: {
+    cashfreeCollections: (page: number) => request<OffsetPage<CashfreeCollection> & CashfreeCollections>(
+      `/payouts/cashfree/collections?page=${page}`,
+    ),
+    commission: () => request<{ policy: { type: "PERCENTAGE" | "FIXED" | "EXEMPT"; value: number } | null }>("/payouts/cashfree/commission"),
+    onboardCashfree: (id: string, data: { pan: string; account_type: string; business_type: string; gst?: string }) =>
+      request(`/payouts/accounts/${id}/cashfree`, { method: "POST", body: JSON.stringify(data) }),
+    refreshCashfree: (id: string) =>
+      request(`/payouts/accounts/${id}/cashfree/refresh`, { method: "POST" }),
     list: (params: { propertyId?: string; page: number }, signal?: AbortSignal) =>
       request<OffsetPage<PayoutAccount>>(`/payouts/accounts?${queryString(params)}`, { signal }),
     refresh: (id: string) => request(`/payouts/accounts/${id}/refresh`, { method: "POST" }),

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, BedDouble, Plus } from "lucide-react";
 import { toast } from "sonner";
+import { availableBed } from "@/lib/room-availability";
 import { api } from "@/lib/api/client";
 import { useUiStore } from "@/lib/store";
 import { formatDate, formatDateTime, formatINR } from "@/lib/utils";
@@ -13,6 +14,7 @@ import { PageHeading, QueryError, Skeleton } from "../layout/WorkspaceUI";
 interface Bed {
   id: string;
   bedNumber: string;
+  isDisabledForRent?: boolean;
   status: string;
   rentAmount?: number;
   residents?: { id: string; firstName: string; lastName?: string; status: string }[];
@@ -29,13 +31,14 @@ export default function RoomProfile360({ roomId }: { roomId: string }) {
   const activity = useQuery({ queryKey: ["room", roomId, "activity"], queryFn: ({ signal }) => api.dashboard.activity("Room", roomId, signal), enabled: roomQuery.isSuccess });
   const update = useMutation({
     mutationFn: (operation: Operation) => ({
-      listing: api.rooms.togglePublish,
-      rent: api.rooms.toggleDisableRent,
+      listing: (id: string) => api.rooms.update(id, {isPublished: !roomQuery.data.isPublished}),
+      rent: (id: string) => api.rooms.update(id, {isDisabledForRent: !roomQuery.data.isDisabledForRent}),
       archive: api.rooms.delete,
     })[operation](roomId),
     onSuccess(_, operation) {
       for (const key of ["rooms", "inventoryStats", "dashboardMetrics"]) void client.invalidateQueries({ queryKey: [key] });
       if (operation === "archive") {
+        void client.invalidateQueries({queryKey: ["properties"]});
         toast.success("Room archived");
         router.replace("/property");
       } else {
@@ -63,7 +66,7 @@ export default function RoomProfile360({ roomId }: { roomId: string }) {
             <dl className="mt-4 space-y-3 text-sm">
               {[
                 ["Rent per bed or unit", formatINR(room.rentAmount)], ["Beds", beds.length],
-                ["Available", beds.filter((bed) => bed.status === "AVAILABLE").length],
+                ["Available", beds.filter((bed) => availableBed(room, bed)).length],
                 ["Renting", room.isDisabledForRent ? "Paused" : "Enabled"],
                 ["Listing", room.isPublished ? "Published" : "Unpublished"],
               ].map(([label, value]) => <div key={label} className="flex justify-between gap-3"><dt className="text-slate-600">{label}</dt><dd className="font-medium">{value}</dd></div>)}
@@ -96,7 +99,7 @@ export default function RoomProfile360({ roomId }: { roomId: string }) {
                 <p className="mt-3 text-sm text-slate-600">{formatINR(bed.rentAmount ?? room.rentAmount)} / month</p>
                 {bed.residents?.map((resident) => <Link className="mt-2 block text-sm underline underline-offset-2" key={resident.id} href={`/people/tenants/${resident.id}`}>{[resident.firstName, resident.lastName].filter(Boolean).join(" ")}</Link>)}
                 {bed.bookings?.map((booking) => <p key={booking.id} className="mt-2 text-sm text-slate-600">{booking.guestName}{booking.expectedMoveIn ? ` · expected ${formatDate(booking.expectedMoveIn)}` : ""}</p>)}
-                {active && !room.isDisabledForRent && bed.status === "AVAILABLE" && (
+                {availableBed(room, bed) && (
                   <Link className="workspace-button mt-3" href={`/people/tenants/addTenant?${new URLSearchParams({ propertyId: room.propertyId, roomId, bedId: bed.id, bedNumber: bed.bedNumber })}`}><Plus className="size-4" /> Add tenant</Link>
                 )}
               </article>

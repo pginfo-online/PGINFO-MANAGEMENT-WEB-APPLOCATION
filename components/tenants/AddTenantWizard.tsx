@@ -52,7 +52,8 @@ export default function AddTenantWizard() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [error, setError] = useState("");
   const onboardingKey = useRef<string | undefined>(undefined);
-  const inventory = useAllocationInventory(allocation);
+  const bookingId = params.get("bookingId") ?? undefined;
+  const inventory = useAllocationInventory(allocation, bookingId);
   const { property, selectedRoom, beds, detail } = inventory;
   const suggestedRent = beds.find((bed) => bed.id === allocation.bedId)?.rentAmount ?? selectedRoom?.rentAmount;
   const rentInput = rent ?? (suggestedRent == null ? "" : String(suggestedRent / 100));
@@ -68,7 +69,7 @@ export default function AddTenantWizard() {
   const create = useMutation({
     mutationFn: api.residents.create,
     onSuccess(resident) {
-      for (const key of ["resident", "residents", "room", "rooms", "inventoryStats", "dashboardMetrics", "money", "billing", "payments"]) void client.invalidateQueries({ queryKey: [key] });
+      for (const key of ["bookings", "resident", "residents", "room", "rooms", "inventoryStats", "dashboardMetrics", "money", "billing", "payments"]) void client.invalidateQueries({ queryKey: [key] });
       toast.success("Tenant added");
       router.replace(`/people/tenants/${resident.id}`);
     },
@@ -99,6 +100,7 @@ export default function AddTenantWizard() {
     // Keep the same identifier if the server saves the resident but the response is lost.
     onboardingKey.current ??= crypto.randomUUID();
     create.mutate({
+      bookingId,
       onboardingKey: onboardingKey.current,
       propertyId: allocation.propertyId,
       roomId: allocation.roomId || undefined,
@@ -148,7 +150,11 @@ export default function AddTenantWizard() {
           </section>
           <section className="workspace-card space-y-4 p-5">
             <h2 className="text-lg font-semibold">Stay and rent</h2>
-            <AllocationFields value={allocation} change={setAllocation} inventory={inventory} />
+            <AllocationFields value={allocation} change={(next) => {
+              if (next.propertyId !== allocation.propertyId) setDueDay(null);
+              if (next.roomId !== allocation.roomId || next.bedId !== allocation.bedId) setRent(null);
+              setAllocation(next);
+            }} inventory={inventory} />
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <label>Move-in date<input type="date" required value={start} onChange={(event) => setStart(event.target.value)} /></label>
               <label>Expected move-out (optional)<input name="moveOut" type="date" min={start} /></label>

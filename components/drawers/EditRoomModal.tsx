@@ -1,4 +1,5 @@
 "use client";
+import * as Dialog from "@radix-ui/react-dialog";
 
 import React, { useState, useEffect } from "react";
 import {
@@ -53,7 +54,7 @@ export default function EditRoomModal() {
       setSharingType(selectedRoomForEdit.sharingType || "DOUBLE");
       setAmountPerBed(
         selectedRoomForEdit.rentAmount
-          ? String(Math.round(selectedRoomForEdit.rentAmount / 100))
+          ? String(selectedRoomForEdit.rentAmount / 100)
           : "12000"
       );
       setRemarks(selectedRoomForEdit.remarks || "");
@@ -71,7 +72,6 @@ export default function EditRoomModal() {
         roomNumber: roomName.trim(),
         floor,
         unitType,
-        gender: "UNISEX",
         sharingType,
         rentAmount: rentInPaise,
         remarks: remarks.trim() || null,
@@ -83,7 +83,8 @@ export default function EditRoomModal() {
       toast.success(`Room ${roomName} updated successfully!`);
       queryClient.invalidateQueries({ queryKey: ["rooms"] });
       queryClient.invalidateQueries({ queryKey: ["inventoryStats"] });
-      closeDrawer();
+      queryClient.invalidateQueries({ queryKey: ["room", selectedRoomForEdit.id] });
+      setEditRoomOpen(false);
     },
     onError: (err: any) => {
       toast.error(err.message || "Failed to update room");
@@ -91,7 +92,7 @@ export default function EditRoomModal() {
   });
 
   const closeDrawer = () => {
-    setEditRoomOpen(false);
+    if (!updateRoomMutation.isPending) setEditRoomOpen(false);
   };
 
   if (!isEditRoomOpen || !selectedRoomForEdit) return null;
@@ -114,15 +115,14 @@ export default function EditRoomModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden">
+    <Dialog.Root open onOpenChange={(open) => {if (!open) closeDrawer();}}><Dialog.Portal>
       {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/40 backdrop-blur-xs transition-opacity animate-in fade-in duration-300"
-        onClick={closeDrawer}
+      <Dialog.Overlay
+        className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs transition-opacity animate-in fade-in duration-300"
       />
 
       {/* Right-Side Slide-Over Drawer matching Image 2 */}
-      <div className="fixed inset-y-0 right-0 z-50 flex max-w-full">
+      <Dialog.Content aria-describedby={undefined} className="fixed inset-y-0 right-0 z-50 flex max-w-full">
         <div className="w-screen max-w-lg bg-white shadow-2xl border-l border-slate-200 flex flex-col justify-between animate-in slide-in-from-right duration-300">
           {/* Header */}
           <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-white shrink-0">
@@ -135,14 +135,14 @@ export default function EditRoomModal() {
               >
                 <ArrowLeft className="h-5 w-5" />
               </button>
-              <h2 className="text-xl font-bold text-slate-900 tracking-tight">
+              <Dialog.Title className="text-xl font-bold text-slate-900 tracking-tight">
                 Edit Room {selectedRoomForEdit.roomNumber}
-              </h2>
+              </Dialog.Title>
             </div>
             <button
               type="button"
               onClick={closeDrawer}
-              className="p-1.5 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition cursor-pointer"
+              aria-label="Close room editor" className="p-1.5 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition cursor-pointer"
             >
               <X className="h-5 w-5" />
             </button>
@@ -193,6 +193,7 @@ export default function EditRoomModal() {
                     onChange={(e) => setUnitType(e.target.value)}
                     className="w-full rounded-xl border border-slate-200 p-3 text-xs font-medium text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-[#2F54EB] appearance-none"
                   >
+                    {!["Room", "Flat | 1RK", "Flat | 1BHK", "Studio Apartment", "Villa Suite"].includes(unitType) && <option value={unitType}>{unitType}</option>}
                     <option value="Room">Room</option>
                     <option value="Flat | 1RK">Flat | 1RK</option>
                     <option value="Flat | 1BHK">Flat | 1BHK</option>
@@ -213,6 +214,7 @@ export default function EditRoomModal() {
                     onChange={(e) => setFloor(e.target.value)}
                     className="w-full rounded-xl border border-slate-200 p-3 text-xs font-medium text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-[#2F54EB] appearance-none"
                   >
+                    {!["Ground Floor", "1st Floor", "2nd Floor", "3rd Floor", "4th Floor", "Basement"].includes(floor) && <option value={floor}>{floor}</option>}
                     <option value="Ground Floor">Ground Floor</option>
                     <option value="1st Floor">1st Floor</option>
                     <option value="2nd Floor">2nd Floor</option>
@@ -237,6 +239,7 @@ export default function EditRoomModal() {
                     onChange={(e) => setSharingType(e.target.value)}
                     className="w-full rounded-xl border border-slate-200 p-3 text-xs font-medium text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-[#2F54EB] appearance-none"
                   >
+                    {!["SINGLE", "DOUBLE", "TRIPLE", "FOUR_SHARING", "FIVE_SHARING", "SIX_SHARING"].includes(sharingType) && <option value={sharingType}>{sharingType}</option>}
                     <option value="SINGLE">Single (1 Bed)</option>
                     <option value="DOUBLE">2-Sharing (Double)</option>
                     <option value="TRIPLE">3-Sharing (Triple)</option>
@@ -253,7 +256,7 @@ export default function EditRoomModal() {
                   Amount Per Bed
                 </label>
                 <input
-                  type="number"
+                  type="number" min="0.01" step="0.01" max="21474836.47"
                   value={amountPerBed}
                   onChange={(e) => setAmountPerBed(e.target.value)}
                   placeholder="0"
@@ -364,7 +367,7 @@ export default function EditRoomModal() {
             </div>
           </form>
         </div>
-      </div>
-    </div>
+      </Dialog.Content>
+    </Dialog.Portal></Dialog.Root>
   );
 }

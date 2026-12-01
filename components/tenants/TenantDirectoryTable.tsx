@@ -1,6 +1,7 @@
 "use client";
 
-import { useDeferredValue, useState } from "react";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -52,7 +53,7 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
   const [sortBy, setSortBy] = useState<SortColumn | undefined>(undefined);
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
   const [pagination, setPagination] = useState({ scope: "", page: 1 });
-  const term = useDeferredValue(search.trim());
+  const term = useDebouncedValue(search.trim());
 
   const scope = JSON.stringify([
     selectedPropertyId,
@@ -157,8 +158,11 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
         propertyId: selectedPropertyId ?? undefined,
         residentIds: selected.length ? selected : undefined,
       }),
-    onSuccess: (result) =>
-      toast.info(`${result.remindersSent} reminders accepted · ${result.failedCount} failures`),
+    onSuccess: (result) => {
+      const status = `${result.remindersSent} reminders accepted · ${result.failedCount} failures`;
+      if (result.whatsappError) toast.error(status, { description: result.whatsappError });
+      else toast.info(status);
+    },
     onError: (error) => toast.error(error.message),
   });
 

@@ -6,9 +6,10 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Phone, X } from "lucide-react";
 import { toast } from "sonner";
-import { api } from "@/lib/api/client";
+import { api, authStorage } from "@/lib/api/client";
 import { useUiStore } from "@/lib/store";
 import { formatDate, formatDateTime, formatINR } from "@/lib/utils";
+import TenantAutopay from "./TenantAutopay";
 import ChangeAllocationDialog from "./ChangeAllocationDialog";
 import { PageHeading, QueryError, Skeleton } from "../layout/WorkspaceUI";
 
@@ -20,15 +21,26 @@ export default function TenantProfile360({ tenantId }: { tenantId: string }) {
   const [action, setAction] = useState<Action>();
   const [view, setView] = useState<View>("Charges");
   const { setSelectedTenantForDue, setSelectedResidentForPayment } = useUiStore();
+  const [page, setPage] = useState(1);
+  const reminder = useMutation({
+    mutationFn: () => api.announcements.sendRentReminders({residentId: tenantId, kind: "rent", channel: "WHATSAPP"}),
+    onSuccess(result) {
+      if (result.whatsappError) toast.error(result.whatsappError);
+      else if (result.remindersSent) toast.success("WhatsApp accepted the rent reminder");
+      else toast.info("No reminder was accepted. Check the outstanding balance and reminder preference.");
+    },
+    onError(error) { toast.error(error.message); },
+  });
   const profile = useQuery({ queryKey: ["resident", tenantId], queryFn: () => api.residents.get(tenantId) });
-  const dues = useQuery({ queryKey: ["billing", "resident", tenantId], queryFn: () => api.billing.list({ residentId: tenantId, limit: 20 }), enabled: profile.isSuccess && view === "Charges" });
-  const payments = useQuery({ queryKey: ["payments", "resident", tenantId], queryFn: () => api.payments.list({ residentId: tenantId, limit: 20 }), enabled: profile.isSuccess && view === "Payments" });
-  const activity = useQuery({ queryKey: ["resident", tenantId, "activity"], queryFn: ({ signal }) => api.dashboard.activity("Resident", tenantId, signal), enabled: profile.isSuccess && view === "Activity" });
+  const dues = useQuery({ queryKey: ["billing", "resident", tenantId, page], queryFn: () => api.billing.list({ residentId: tenantId, page, limit: 20 }), enabled: profile.isSuccess && view === "Charges" });
+  const payments = useQuery({ queryKey: ["payments", "resident", tenantId, page], queryFn: () => api.payments.list({ residentId: tenantId, page, limit: 20 }), enabled: profile.isSuccess && view === "Payments" });
+  const activity = useQuery({ queryKey: ["resident", tenantId, "activity", page], queryFn: ({ signal }) => api.dashboard.activity("Resident", tenantId, signal, page), enabled: profile.isSuccess && view === "Activity" });
   if (profile.isPending) return <Skeleton layout="cards" count={5} />;
   if (profile.error) return <QueryError error={profile.error} retry={() => void profile.refetch()} />;
   const tenant = profile.data;
   const name = [tenant.firstName, tenant.lastName].filter(Boolean).join(" ");
   const active = ["ACTIVE", "NOTICE_PERIOD"].includes(tenant.status);
+  const canManageAutopay = ["OWNER", "ADMIN", "MANAGER"].includes(authStorage.getUser()?.activeOrganizationRole ?? "");
   const date = (value?: string) => value ? formatDate(value) : "—";
   const entries = view === "Charges" ? dues : view === "Payments" ? payments : activity;
   const records = entries.data?.data ?? [];
@@ -45,6 +57,7 @@ export default function TenantProfile360({ tenantId }: { tenantId: string }) {
         </div>
       } />
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)]">
+        <div className="space-y-5">
         <section className="workspace-card p-5">
           <div className="flex justify-between gap-3"><h2 className="font-semibold">Tenancy</h2><span className="workspace-tag">{tenant.status?.replaceAll("_", " ")}</span></div>
           <dl className="mt-4 space-y-3 text-sm">
@@ -57,14 +70,17 @@ export default function TenantProfile360({ tenantId }: { tenantId: string }) {
           </dl>
           {active && <div className="mt-5 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
             <button className="workspace-button" onClick={() => setSelectedTenantForDue(tenant)}>Add due</button>
+            {canManageAutopay && <button className="workspace-button" disabled={reminder.isPending || tenant.sendWhatsappReminder === false || !(tenant.financialSummary?.outstandingBalance > 0)} onClick={() => reminder.mutate()}>{reminder.isPending ? "Sending…" : "Send WhatsApp rent reminder"}</button>}
             <button className="workspace-button" onClick={() => setShowAllocation(true)}>Change room or property</button>
             <button className="workspace-button" onClick={() => setAction("notice")}>Record notice</button>
             <button className="workspace-button" onClick={() => setAction("move-out")}>Move out</button>
           </div>}
         </section>
+        {canManageAutopay && <TenantAutopay tenant={tenant} active={active} />}
+        </div>
         <section className="workspace-card min-w-0 p-5">
           <div className="workspace-tabs mb-4">
-            {(["Charges", "Payments", "Activity"] as const).map((item) => <button className="workspace-button" key={item} aria-pressed={view === item} onClick={() => setView(item)}>{item}</button>)}
+            {(["Charges", "Payments", "Activity"] as const).map((item) => <button className="workspace-button" key={item} aria-pressed={view === item} onClick={() => {setPage(1); setView(item);}}>{item}</button>)}
           </div>
           {entries.isPending && <Skeleton />}
           {entries.error && <QueryError error={entries.error} retry={() => void entries.refetch()} />}
@@ -77,7 +93,10 @@ export default function TenantProfile360({ tenantId }: { tenantId: string }) {
               </li>
             ))}
           </ul>}
-          {entries.data?.meta.hasMore && <p className="mt-3 text-xs text-slate-600">Showing the latest 20 records.</p>}
+          {(page > 1 || entries.data?.meta.hasMore) && <nav aria-label="Profile history pages" className="mt-3 flex justify-end gap-2">
+            <button className="workspace-button" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
+            <button className="workspace-button" disabled={!entries.data?.meta.hasMore} onClick={() => setPage(page + 1)}>Next</button>
+          </nav>}
         </section>
       </div>
       {showAllocation && <ChangeAllocationDialog tenant={tenant} close={() => setShowAllocation(false)} />}
@@ -92,6 +111,10 @@ interface TenantEditorDetails {
   lastName?: string;
   mobile: string;
   email?: string;
+  whatsappNumber?: string;
+  parentPhone?: string;
+  permanentAddress?: string;
+  sendWhatsappReminder?: boolean;
   expectedVacatingDate?: string;
 }
 
@@ -103,7 +126,7 @@ function TenantEditor({ tenant, action, close }: { tenant: TenantEditorDetails; 
       const field = (key: string) => String(form.get(key) ?? "").trim();
       if (action === "notice") return api.residents.notice(tenant.id, { date: field("date"), reason: field("reason") });
       if (action === "move-out") return api.residents.moveOut(tenant.id, { moveOutDate: field("date"), notes: field("reason") || undefined });
-      return api.residents.update(tenant.id, { firstName: field("firstName"), lastName: field("lastName"), mobile: field("mobile"), email: field("email") || undefined });
+      return api.residents.update(tenant.id, { firstName: field("firstName"), lastName: field("lastName"), mobile: field("mobile"), email: field("email") || null, whatsappNumber: field("whatsappNumber") || null, parentPhone: field("parentPhone") || null, permanentAddress: field("permanentAddress") || null, sendWhatsappReminder: form.has("sendWhatsappReminder") });
     },
     onSuccess() {
       for (const key of ["resident", "residents", "rooms", "inventoryStats", "dashboardMetrics", "money"]) void client.invalidateQueries({ queryKey: [key] });
@@ -123,6 +146,10 @@ function TenantEditor({ tenant, action, close }: { tenant: TenantEditorDetails; 
                 <label>First name<input name="firstName" required minLength={2} defaultValue={tenant.firstName} /></label>
                 <label>Last name<input name="lastName" defaultValue={tenant.lastName} /></label>
                 <label>Mobile<input name="mobile" type="tel" required pattern="[6-9][0-9]{9}" defaultValue={tenant.mobile} /></label>
+                <label>WhatsApp number<input name="whatsappNumber" type="tel" pattern="[6-9][0-9]{9}" defaultValue={tenant.whatsappNumber ?? ""} /></label>
+                <label>Parent phone<input name="parentPhone" type="tel" pattern="[6-9][0-9]{9}" defaultValue={tenant.parentPhone ?? ""} /></label>
+                <label className="sm:col-span-2">Permanent address<textarea name="permanentAddress" defaultValue={tenant.permanentAddress ?? ""} /></label>
+                <label><input type="checkbox" name="sendWhatsappReminder" defaultChecked={tenant.sendWhatsappReminder !== false} /> Enable WhatsApp reminders</label>
                 <label>Email<input name="email" type="email" defaultValue={tenant.email} /></label>
               </> : <>
                 <label>Date<input name="date" type="date" required defaultValue={tenant.expectedVacatingDate?.slice(0, 10)} /></label>

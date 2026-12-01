@@ -1,6 +1,7 @@
 "use client";
 
-import { useDeferredValue, useState } from "react";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Edit3, Phone, Search, UserRoundPlus, UserX } from "lucide-react";
 import { toast } from "sonner";
@@ -32,7 +33,7 @@ export default function TeamManagementView() {
   const [statusFilter, setStatusFilter] = useState("");
   const [editing, setEditing] = useState<StaffMember>();
   const [pagination, setPagination] = useState({ scope: "", page: 1 });
-  const term = useDeferredValue(search.trim());
+  const term = useDebouncedValue(search.trim());
   const scope = JSON.stringify([selectedPropertyId, term, statusFilter]);
   const page = pagination.scope === scope ? pagination.page : 1;
 

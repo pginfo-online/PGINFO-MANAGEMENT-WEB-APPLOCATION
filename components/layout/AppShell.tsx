@@ -1,24 +1,26 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import React, { useEffect, useSyncExternalStore } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Header from "@/components/layout/Header";
 import Sidebar from "@/components/layout/Sidebar";
 import MobileBottomNav from "@/components/layout/MobileBottomNav";
-import PropertySelectorModal from "@/components/layout/PropertySelectorModal";
-import GlobalSearchDialog from "@/components/layout/GlobalSearchDialog";
-import AddRentDuesDrawer from "@/components/drawers/AddRentDuesDrawer";
-import CollectPaymentDrawer from "@/components/drawers/CollectPaymentDrawer";
-import AddExpenseModal from "@/components/drawers/AddExpenseModal";
-import AddRoomModal from "@/components/drawers/AddRoomModal";
-import EditRoomModal from "@/components/drawers/EditRoomModal";
-import AddComplaintModal from "@/components/drawers/AddComplaintModal";
-import AddStaffModal from "@/components/drawers/AddStaffModal";
-import AnnouncementsModal from "@/components/drawers/AnnouncementsModal";
-import AddPropertyModal from "@/components/drawers/AddPropertyModal";
 import { Skeleton } from "./WorkspaceUI";
 import { usePropertyStore, useUiStore } from "@/lib/store";
 import { authStorage } from "@/lib/api/client";
+
+const GlobalSearchDialog = dynamic(() => import("@/components/layout/GlobalSearchDialog"));
+const PropertySelectorModal = dynamic(() => import("@/components/layout/PropertySelectorModal"));
+const AddRentDuesDrawer = dynamic(() => import("@/components/drawers/AddRentDuesDrawer"));
+const CollectPaymentDrawer = dynamic(() => import("@/components/drawers/CollectPaymentDrawer"));
+const AddExpenseModal = dynamic(() => import("@/components/drawers/AddExpenseModal"));
+const AddRoomModal = dynamic(() => import("@/components/drawers/AddRoomModal"));
+const EditRoomModal = dynamic(() => import("@/components/drawers/EditRoomModal"));
+const AddComplaintModal = dynamic(() => import("@/components/drawers/AddComplaintModal"));
+const AddStaffModal = dynamic(() => import("@/components/drawers/AddStaffModal"));
+const AnnouncementsModal = dynamic(() => import("@/components/drawers/AnnouncementsModal"));
+const AddPropertyModal = dynamic(() => import("@/components/drawers/AddPropertyModal"));
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -55,6 +57,15 @@ function subscribeToStorage(notify: () => void) {
 export default function AppShell({ children }: AppShellProps) {
   const isAddRoomOpen = useUiStore((state) => state.isAddRoomOpen);
   const isAddStaffOpen = useUiStore((state) => state.isAddStaffOpen);
+  const isSearchOpen = useUiStore((state) => state.isSearchOpen);
+  const isPropertySelectorOpen = useUiStore((state) => state.isPropertySelectorOpen);
+  const isAddRentDuesOpen = useUiStore((state) => state.isAddRentDuesOpen);
+  const isReceivePaymentOpen = useUiStore((state) => state.isReceivePaymentOpen);
+  const isAddExpenseOpen = useUiStore((state) => state.isAddExpenseOpen);
+  const isEditRoomOpen = useUiStore((state) => state.isEditRoomOpen);
+  const isAddComplaintOpen = useUiStore((state) => state.isAddComplaintOpen);
+  const isAnnouncementsOpen = useUiStore((state) => state.isAnnouncementsOpen);
+  const isAddPropertyOpen = useUiStore((state) => state.isAddPropertyOpen);
   const pathname = usePathname();
   const router = useRouter();
   const hasSession = useSyncExternalStore(subscribeToStorage, readSession, () => null);
@@ -83,17 +94,17 @@ export default function AppShell({ children }: AppShellProps) {
       <MobileBottomNav />
 
       {/* Global Drawers & Modals */}
-      <PropertySelectorModal />
-      <GlobalSearchDialog />
-      <AddRentDuesDrawer />
-      <CollectPaymentDrawer />
-      <AddExpenseModal />
+      {isPropertySelectorOpen && <PropertySelectorModal />}
+      {isSearchOpen && <GlobalSearchDialog />}
+      {isAddRentDuesOpen && <AddRentDuesDrawer />}
+      {isReceivePaymentOpen && <CollectPaymentDrawer />}
+      {isAddExpenseOpen && <AddExpenseModal />}
       {isAddRoomOpen && <AddRoomModal />}
-      <EditRoomModal />
-      <AddComplaintModal />
+      {isEditRoomOpen && <EditRoomModal />}
+      {isAddComplaintOpen && <AddComplaintModal />}
       {isAddStaffOpen && <AddStaffModal />}
-      <AnnouncementsModal />
-      <AddPropertyModal />
+      {isAnnouncementsOpen && <AnnouncementsModal />}
+      {isAddPropertyOpen && <AddPropertyModal />}
     </div>
   );
 }

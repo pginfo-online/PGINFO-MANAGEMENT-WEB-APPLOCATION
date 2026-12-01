@@ -1,5 +1,6 @@
 "use client";
 
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
@@ -13,9 +14,11 @@ export default function PropertySelectorModal() {
   const { selectedPropertyId, setSelectedPropertyId } = usePropertyStore();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const term = useDebouncedValue(search.trim());
   const properties = useQuery({
-    queryKey: ["properties", "picker", search, page],
-    queryFn: () => api.properties.list({ search: search.trim(), page, limit: 20 }),
+    queryKey: ["properties", "picker", term, page],
+    queryFn: ({signal}) => api.properties.selector({ search: term, page, limit: 20 }, signal),
+    staleTime: 60_000,
     enabled: isPropertySelectorOpen,
   });
 

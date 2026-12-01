@@ -28,13 +28,16 @@ export default function ComplaintsView() {
 
   const [statusFilter, setStatusFilter] = useState("ALL");
 
+  const scope = JSON.stringify([selectedPropertyId, statusFilter]);
+  const [cursor, setCursor] = useState({scope, page: 1});
+  const page = cursor.scope === scope ? cursor.page : 1;
   const { data: complaintsData, isLoading, error, refetch } = useQuery({
-    queryKey: ["complaints", selectedPropertyId, statusFilter],
+    queryKey: ["complaints", selectedPropertyId, statusFilter, page],
     queryFn: () =>
       api.complaints.list({
         propertyId: selectedPropertyId || undefined,
         status: statusFilter === "ALL" ? undefined : statusFilter,
-        limit: 50,
+        page, limit: 30,
       }),
   });
 
@@ -192,6 +195,10 @@ export default function ComplaintsView() {
           ))
         )}
       </div>
+      {(page > 1 || complaintsData?.meta.hasMore) && <nav className="flex justify-end gap-2" aria-label="Complaint pages">
+        <button className="workspace-button" disabled={page === 1} onClick={() => setCursor({scope, page: page - 1})}>Previous</button>
+        <button className="workspace-button" disabled={!complaintsData?.meta.hasMore} onClick={() => setCursor({scope, page: page + 1})}>Next</button>
+      </nav>}
     </div>
   );
 }

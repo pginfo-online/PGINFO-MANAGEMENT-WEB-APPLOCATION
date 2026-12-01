@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 
 const links = {
   property: [["Rooms", "/property"], ["Inventory", "/property/rooms"], ["Bed availability", "/property/bed-availability"], ["Complaints", "/property/complaints"], ["Meters", "/property/meters"]],
-  people: [["Tenants", "/people/tenants"], ["Former tenants", "/people/oldTenant"], ["Leads", "/people/leads"], ["Bookings", "/people/bookings"], ["Team", "/people/team"]],
+  people: [["Tenants", "/people/tenants"], ["Teams", "/people/team"], ["Leads", "/people/leads"], ["Former tenants", "/people/oldTenant"], ["Bookings", "/people/bookings"]],
   money: [["Overview", "/money"], ["Dues", "/money/dues"], ["Collections", "/money/collection"], ["Expenses", "/money/expense"], ["Packages", "/money/dues-package"], ["Bank accounts", "/money/banks"], ["Reports", "/reports"]],
 };
 

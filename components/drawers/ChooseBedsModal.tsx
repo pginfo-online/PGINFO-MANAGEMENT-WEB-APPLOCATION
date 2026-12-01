@@ -1,5 +1,6 @@
 "use client";
 
+import { availableBed } from "@/lib/room-availability";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { X, Bed, Check } from "lucide-react";
@@ -27,7 +28,7 @@ export default function ChooseBedsModal({
   const beds = room.beds || [];
 
   const handleConfirm = () => {
-    if (!selectedBedId) {
+    if (!beds.some((bed: any) => bed.id === selectedBedId && availableBed(room, bed))) {
       toast.error("Please select a vacant bed");
       return;
     }
@@ -78,13 +79,11 @@ export default function ChooseBedsModal({
               </p>
             ) : (
               beds.map((bed: any) => {
-                const isOccupied =
-                  bed.status === "OCCUPIED" ||
-                  (bed.residents && bed.residents.length > 0);
+                const isOccupied = !availableBed(room, bed);
                 const isSelected = selectedBedId === bed.id;
 
                 return (
-                  <div
+                  <button type="button" disabled={isOccupied} aria-pressed={isSelected}
                     key={bed.id}
                     onClick={() => {
                       if (!isOccupied) {
@@ -124,7 +123,7 @@ export default function ChooseBedsModal({
                     <div>
                       {isOccupied ? (
                         <span className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-600 border border-emerald-200/80">
-                          Occupied
+                          Unavailable
                         </span>
                       ) : (
                         <span className="px-3 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-500 border border-rose-200/80">
@@ -132,7 +131,7 @@ export default function ChooseBedsModal({
                         </span>
                       )}
                     </div>
-                  </div>
+                  </button>
                 );
               })
             )}
@@ -142,7 +141,7 @@ export default function ChooseBedsModal({
           <div className="pt-2">
             <button
               onClick={handleConfirm}
-              disabled={!selectedBedId}
+              disabled={!beds.some((bed: any) => bed.id === selectedBedId && availableBed(room, bed))}
               className={cn(
                 "w-full py-3.5 rounded-2xl text-white font-bold text-sm shadow-md transition cursor-pointer flex items-center justify-center gap-2",
                 selectedBedId

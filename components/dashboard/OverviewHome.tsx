@@ -84,6 +84,11 @@ export default function OverviewHome() {
       api.dashboard.getOverview(selectedPropertyId ?? undefined, periodQuery, signal),
   });
 
+  const directory = useQuery({
+    queryKey: ["properties", "picker", "", 1],
+    queryFn: ({signal}) => api.properties.selector({page: 1, limit: 20}, signal),
+    enabled: !overview.data && !selectedPropertyId, staleTime: 60_000,
+  });
   const data = overview.data;
   const monthLabel = data
     ? MONTH_NAMES[(data.period.month - 1) % 12]
@@ -308,6 +313,14 @@ export default function OverviewHome() {
         )}
       </section>
 
+      {!data && <section aria-label="Property overview" className="workspace-card p-4">
+        <div className="flex items-center justify-between"><h2 className="font-semibold">Properties</h2>
+          <button className="workspace-button" onClick={() => ui.setPropertySelectorOpen(true)}>Switch property</button></div>
+        {!selectedPropertyId && directory.isPending && <Skeleton count={2} />}
+        {!selectedPropertyId && directory.isError && <QueryError error={directory.error} retry={() => void directory.refetch()} />}
+        {!selectedPropertyId && <div className="mt-3 flex flex-wrap gap-2">{directory.data?.data.map(p =>
+          <button className="workspace-button" key={p.id} onClick={() => setSelectedPropertyId(p.id, p.name)}>{p.name}</button>)}</div>}
+      </section>}
       {/* 2. Property Overview */}
       {data && (
         <PropertyOverviewSection

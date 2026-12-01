@@ -1,6 +1,7 @@
 "use client";
 
-import { useDeferredValue, useState } from "react";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { useState } from "react";
 import Link from "next/link";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -29,7 +30,7 @@ export default function LeadsView() {
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<Lead | null>();
-  const term = useDeferredValue(search.trim());
+  const term = useDebouncedValue(search.trim());
   const stats = useQuery({
     queryKey: ["leads", "stats", propertyId],
     queryFn: ({ signal }) => api.leads.stats(propertyId ?? undefined, signal),

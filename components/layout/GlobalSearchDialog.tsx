@@ -1,6 +1,7 @@
 "use client";
 
-import { useDeferredValue, useState } from "react";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { useState } from "react";
 import Link from "next/link";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
@@ -13,7 +14,7 @@ export default function GlobalSearchDialog() {
   const { isSearchOpen, setSearchOpen } = useUiStore();
   const { selectedPropertyId, setSelectedPropertyId } = usePropertyStore();
   const [value, setValue] = useState("");
-  const search = useDeferredValue(value.trim());
+  const search = useDebouncedValue(value.trim());
   const enabled = isSearchOpen && search.length > 1;
   const tenants = useQuery({
     queryKey: ["residents", "global-search", selectedPropertyId, search],
@@ -22,7 +23,7 @@ export default function GlobalSearchDialog() {
   });
   const properties = useQuery({
     queryKey: ["properties", "global-search", search],
-    queryFn: () => api.properties.list({ search, limit: 6 }),
+    queryFn: ({signal}) => api.properties.selector({ search, limit: 6 }, signal),
     enabled: enabled && !selectedPropertyId,
   });
   const rooms = useQuery({

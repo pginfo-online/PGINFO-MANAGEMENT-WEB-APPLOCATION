@@ -1,4 +1,7 @@
 "use client";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { availableBed } from "@/lib/room-availability";
 
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
@@ -39,29 +42,17 @@ import ChooseBedsModal from "@/components/drawers/ChooseBedsModal";
 import RoomDrawer from "@/components/drawers/RoomDrawer";
 import { PageHeading, QueryError, Skeleton } from "../layout/WorkspaceUI";
 
-interface RoomFilterState {
-  search: string;
-  floor: string;
-  typeTag: string;
-  vacancyType: string;
-  status: string;
-  sharingType: string;
-  unitType: string;
-  kpiFilter: string | null;
-}
-
 export default function RoomsInventoryTable() {
   const queryClient = useQueryClient();
   const { selectedPropertyId } = usePropertyStore();
   const { setAddRoomOpen, setEditRoomOpen, setPropertySelectorOpen } = useUiStore();
 
   // Collapsible Overview Cards state
-  const [isOverviewExpanded, setIsOverviewExpanded] = useState(true);
+  const [isOverviewExpanded, setIsOverviewExpanded] = useState(false);
 
   // Filters
   const [search, setSearch] = useState("");
   const [floorFilter, setFloorFilter] = useState("ALL");
-  const [typeTagFilter, setTypeTagFilter] = useState("ALL");
   const [vacancyFilter, setVacancyFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [sharingFilter, setSharingFilter] = useState("ALL");
@@ -77,19 +68,30 @@ export default function RoomsInventoryTable() {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [selectedRoomForChooseBeds, setSelectedRoomForChooseBeds] = useState<any | null>(null);
   const [isChooseBedsOpen, setIsChooseBedsOpen] = useState(false);
-  const [activeMenuRoomId, setActiveMenuRoomId] = useState<string | null>(null);
 
   const propertyId = selectedPropertyId ?? "";
 
-  // Load Rooms for property
-  const { data: rooms, isLoading: isRoomsLoading, error: roomsError, refetch } = useQuery({
-    queryKey: ["rooms", propertyId],
-    queryFn: async () => {
-      if (!propertyId) return [];
-      return api.rooms.listByProperty(propertyId);
-    },
-    enabled: !!propertyId,
+  const term = useDebouncedValue(search.trim());
+  const occupancy = kpiFilter === "vacantRooms" ? "EMPTY" : kpiFilter === "semiVacantRooms" ? "PARTIAL" :
+    kpiFilter === "occupiedRooms" ? "OCCUPIED" : ({VACANT: "EMPTY", SEMI_VACANT: "PARTIAL", OCCUPIED: "FULL"} as Record<string,string>)[vacancyFilter];
+  const params = {
+    inventory: "true", search: term, occupancy,
+    renting: kpiFilter === "disabledForRent" ? "DISABLED" : statusFilter === "ALL" ? undefined : statusFilter,
+    verified: kpiFilter === "unverifiedRooms" ? "false" : undefined,
+    gender: kpiFilter === "maleRooms" ? "MALE" : kpiFilter === "femaleRooms" ? "FEMALE" : undefined,
+    floor: floorFilter === "ALL" ? undefined : floorFilter,
+    sharingType: sharingFilter === "ALL" ? undefined : sharingFilter,
+    unitType: unitTypeFilter === "ALL" ? undefined : unitTypeFilter,
+    order: sortField === "occupancy" ? "status" : sortField, direction: sortOrder,
+  };
+  const scope = JSON.stringify([propertyId, params]);
+  const [cursor, setCursor] = useState({scope, page: 1});
+  const page = cursor.scope === scope ? cursor.page : 1;
+  const {data: rooms, isLoading: isRoomsLoading, error: roomsError, refetch} = useQuery({
+    queryKey: ["rooms", propertyId, "inventory", params, page],
+    queryFn: ({signal}) => api.rooms.page(propertyId, {...params, page, limit: 30}, signal), enabled: !!propertyId,
   });
+  const floors = useQuery({queryKey: ["rooms", propertyId, "floors"], queryFn: ({signal}) => api.rooms.floors(propertyId, signal), enabled: !!propertyId});
 
   // Load 17-point Inventory Stats from backend
   const { data: statsData } = useQuery({
@@ -98,15 +100,16 @@ export default function RoomsInventoryTable() {
       if (!propertyId) return null;
       return api.rooms.inventoryStats(propertyId);
     },
-    enabled: !!propertyId,
+    enabled: !!propertyId && isOverviewExpanded,
   });
 
-  const roomList = rooms || [];
+  const roomList = rooms?.data;
 
   // Mutations for table actions
   const disableRentMutation = useMutation({
-    mutationFn: (rId: string) => api.rooms.toggleDisableRent(rId),
+    mutationFn: (room: {id: string; isDisabledForRent: boolean}) => api.rooms.update(room.id, {isDisabledForRent: !room.isDisabledForRent}),
     onSuccess: (updated) => {
+      void queryClient.invalidateQueries({queryKey: ["room", updated.id]});
       queryClient.invalidateQueries({ queryKey: ["rooms"] });
       queryClient.invalidateQueries({ queryKey: ["inventoryStats"] });
       toast.success(
@@ -114,21 +117,20 @@ export default function RoomsInventoryTable() {
           ? `Room ${updated.roomNumber} disabled for rent`
           : `Room ${updated.roomNumber} enabled for rent`
       );
-      setActiveMenuRoomId(null);
     },
     onError: (err: any) => toast.error(err.message || "Failed to update"),
   });
 
   const publishMutation = useMutation({
-    mutationFn: (rId: string) => api.rooms.togglePublish(rId),
+    mutationFn: (room: {id: string; isPublished: boolean}) => api.rooms.update(room.id, {isPublished: !room.isPublished}),
     onSuccess: (updated) => {
+      void queryClient.invalidateQueries({queryKey: ["room", updated.id]});
       queryClient.invalidateQueries({ queryKey: ["rooms"] });
       toast.success(
         updated.isPublished
           ? `Room ${updated.roomNumber} published to listings`
           : `Room ${updated.roomNumber} unpublished from listings`
       );
-      setActiveMenuRoomId(null);
     },
     onError: (err: any) => toast.error(err.message || "Failed to toggle publication"),
   });
@@ -138,8 +140,8 @@ export default function RoomsInventoryTable() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["rooms"] });
       queryClient.invalidateQueries({ queryKey: ["inventoryStats"] });
-      toast.success("Room deleted successfully");
-      setActiveMenuRoomId(null);
+      queryClient.invalidateQueries({queryKey: ["properties"]});
+      toast.success("Room archived");
     },
     onError: (err: any) => toast.error(err.message || "Failed to delete room"),
   });
@@ -157,201 +159,9 @@ export default function RoomsInventoryTable() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  // Compute distinct floors from room list
-  const distinctFloors = useMemo(() => {
-    const set = new Set<string>();
-    roomList.forEach((r) => {
-      if (r.floor) set.add(r.floor);
-    });
-    return Array.from(set).sort();
-  }, [roomList]);
-
-  // Client-side fallback stats calculation if backend is computing
-  const computedStats = useMemo(() => {
-    if (statsData) return statsData;
-
-    let totalBeds = 0;
-    let vacantRooms = 0;
-    let semiVacantRooms = 0;
-    let vacantBeds = 0;
-    let overbookedRooms = 0;
-    let overbookedBeds = 0;
-    let occupiedRooms = 0;
-    let occupiedBeds = 0;
-    let underNoticeTenants = 0;
-    let unverifiedRooms = 0;
-    let maleRooms = 0;
-    let femaleRooms = 0;
-    let underNoticeWithBooking = 0;
-    let disabledForRent = 0;
-    let disabledForRentBeds = 0;
-
-    roomList.forEach((room: any) => {
-      if (room.isDisabledForRent) disabledForRent++;
-      if (room.isVerified === false) unverifiedRooms++;
-      if (room.gender === "MALE") maleRooms++;
-      if (room.gender === "FEMALE") femaleRooms++;
-
-      const bList = room.beds || [];
-      totalBeds += bList.length;
-
-      let roomOcc = 0;
-      let roomBookings = 0;
-
-      bList.forEach((bed: any) => {
-        const isBedDisabled = bed.isDisabledForRent || room.isDisabledForRent;
-        if (isBedDisabled) disabledForRentBeds++;
-
-        const activeRes = (bed.residents || []).filter((r: any) => r.status === "ACTIVE");
-        const noticeRes = (bed.residents || []).filter((r: any) => r.status === "NOTICE_PERIOD");
-        const totalRes = activeRes.length + noticeRes.length;
-        const totalBk = (bed.bookings || []).length;
-
-        underNoticeTenants += noticeRes.length;
-        if (noticeRes.length > 0 && totalBk > 0) underNoticeWithBooking++;
-
-        if (totalRes > 0) {
-          occupiedBeds += totalRes;
-          roomOcc += totalRes;
-        } else if (!isBedDisabled && bed.status === "AVAILABLE" && totalBk === 0) {
-          vacantBeds++;
-        }
-
-        if (totalRes > 1 || (totalRes >= 1 && totalBk > 0)) {
-          overbookedBeds++;
-        }
-        roomBookings += totalBk;
-      });
-
-      if (roomOcc > 0) occupiedRooms++;
-      if (bList.length > 0 && roomOcc === 0 && !room.isDisabledForRent) vacantRooms++;
-      else if (roomOcc > 0 && roomOcc < bList.length) semiVacantRooms++;
-
-      if (roomOcc + roomBookings > bList.length && bList.length > 0) overbookedRooms++;
-    });
-
-    return {
-      totalRooms: roomList.length,
-      totalBeds,
-      vacantRooms,
-      semiVacantRooms,
-      vacantBeds,
-      overbookedRooms,
-      overbookedBeds,
-      occupiedRooms,
-      occupiedBeds,
-      newBookings: 0,
-      underNoticeTenants,
-      unverifiedRooms,
-      maleRooms,
-      femaleRooms,
-      underNoticeWithBooking,
-      disabledForRent,
-      disabledForRentBeds,
-    };
-  }, [statsData, roomList]);
-
-  // Filtered rooms
-  const filteredRooms = useMemo(() => {
-    return roomList.filter((room: any) => {
-      // Floor filter
-      if (floorFilter !== "ALL" && room.floor !== floorFilter) {
-        return false;
-      }
-
-      // Search filter (room number or floor or sharing or remarks)
-      if (search.trim()) {
-        const s = search.toLowerCase();
-        const matchesRoom = room.roomNumber.toLowerCase().includes(s);
-        const matchesSharing = room.sharingType?.toLowerCase().includes(s);
-        const matchesFloor = room.floor?.toLowerCase().includes(s);
-        const matchesRemarks = room.remarks?.toLowerCase().includes(s);
-        if (!matchesRoom && !matchesSharing && !matchesFloor && !matchesRemarks) {
-          return false;
-        }
-      }
-
-      // Type Tags
-      if (typeTagFilter !== "ALL") {
-        if ((room.unitType || "Room") !== typeTagFilter) return false;
-      }
-
-      // Vacancy Type
-      const bList = room.beds || [];
-      const occCount = bList.filter(
-        (b: any) =>
-          b.status === "OCCUPIED" ||
-          b.status === "RESERVED" ||
-          (b.residents && b.residents.length > 0)
-      ).length;
-
-      if (vacancyFilter === "VACANT" && occCount > 0) return false;
-      if (vacancyFilter === "SEMI_VACANT" && (occCount === 0 || occCount >= bList.length)) {
-        return false;
-      }
-      if (vacancyFilter === "OCCUPIED" && occCount < bList.length) return false;
-
-      // Status Filter
-      if (statusFilter === "ACTIVE" && room.isDisabledForRent) return false;
-      if (statusFilter === "DISABLED" && !room.isDisabledForRent) return false;
-      if (statusFilter === "UNPUBLISHED" && room.isPublished) return false;
-
-      // Sharing Type
-      if (sharingFilter !== "ALL" && room.sharingType !== sharingFilter) {
-        return false;
-      }
-
-      // Unit Type
-      if (unitTypeFilter !== "ALL" && (room.unitType || "Room") !== unitTypeFilter) {
-        return false;
-      }
-
-      // KPI Card Filter
-      if (kpiFilter) {
-        switch (kpiFilter) {
-          case "vacantRooms":
-            if (occCount > 0 || room.isDisabledForRent) return false;
-            break;
-          case "semiVacantRooms":
-            if (occCount === 0 || occCount >= bList.length) return false;
-            break;
-          case "occupiedRooms":
-            if (occCount === 0) return false;
-            break;
-          case "overbookedRooms":
-            if (occCount <= bList.length) return false;
-            break;
-          case "maleRooms":
-            if (room.gender !== "MALE") return false;
-            break;
-          case "femaleRooms":
-            if (room.gender !== "FEMALE") return false;
-            break;
-          case "disabledForRent":
-            if (!room.isDisabledForRent) return false;
-            break;
-          case "unverifiedRooms":
-            if (room.isVerified !== false) return false;
-            break;
-          default:
-            break;
-        }
-      }
-
-      return true;
-    });
-  }, [
-    roomList,
-    floorFilter,
-    search,
-    typeTagFilter,
-    vacancyFilter,
-    statusFilter,
-    sharingFilter,
-    unitTypeFilter,
-    kpiFilter,
-  ]);
-
+  const distinctFloors = floors.data ?? [];
+  const filteredRooms = roomList ?? [];
+  const computedStats = statsData ?? {};
   // Group rooms by floor or section matching ref-1 & video
   const groupedRooms = useMemo(() => {
     const groups: { label: string; rooms: any[] }[] = [];
@@ -385,12 +195,13 @@ export default function RoomsInventoryTable() {
     }
   };
 
-  const handleShareRoom = (room: any) => {
+  const handleShareRoom = async (room: any) => {
+    try {
     if (typeof window !== "undefined") {
-      navigator.clipboard.writeText(`${window.location.origin}/property/rooms/${room.id}`);
+      await navigator.clipboard.writeText(`${window.location.origin}/property/rooms/${room.id}`);
       toast.success(`Link for Room ${room.roomNumber} copied to clipboard!`);
     }
-    setActiveMenuRoomId(null);
+    } catch { toast.error("Could not copy room link"); }
   };
 
   // 17 Statistics Cards Definition matching user prompt & images
@@ -550,7 +361,7 @@ export default function RoomsInventoryTable() {
             href="/property/bed-availability"
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-[#2F54EB] hover:bg-blue-700 text-white text-xs font-semibold shadow-md shadow-blue-500/20 transition cursor-pointer shrink-0"
           >
-            <span>Timeline</span>
+            <span>Bed availability</span>
           </Link>
 
           {/* Add Room Button */}
@@ -566,6 +377,7 @@ export default function RoomsInventoryTable() {
 
       {/* 2. Collapsible Statistics Cards matching ref-1 & video frame 26 */}
       <div
+        hidden={!isOverviewExpanded}
         className={cn(
           "overflow-hidden transition-all duration-300 ease-in-out",
           isOverviewExpanded
@@ -605,6 +417,7 @@ export default function RoomsInventoryTable() {
             const isSelected = kpiFilter === card.key;
             return (
               <button
+                disabled={!["vacantRooms","semiVacantRooms","occupiedRooms","maleRooms","femaleRooms","disabledForRent","unverifiedRooms"].includes(card.key)}
                 key={card.key}
                 onClick={() => setKpiFilter(isSelected ? null : card.key)}
                 className={cn(
@@ -615,7 +428,7 @@ export default function RoomsInventoryTable() {
                 )}
               >
                 <span className={cn("text-2xl font-bold tracking-tight block", card.color)}>
-                  {card.value}
+                  {card.value ?? "…"}
                 </span>
                 <span className="text-xs font-semibold text-slate-600 mt-2 block whitespace-nowrap">
                   {card.label}
@@ -630,7 +443,7 @@ export default function RoomsInventoryTable() {
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
         {/* Left: Results Count */}
         <div className="text-base font-bold text-slate-900">
-          {filteredRooms.length} Results
+          {rooms?.meta.total ?? "…"} rooms
         </div>
 
         {/* Right: Dropdown Filters */}
@@ -638,8 +451,8 @@ export default function RoomsInventoryTable() {
           {/* Type Tags Filter */}
           <div className="relative">
             <select
-              value={typeTagFilter}
-              onChange={(e) => setTypeTagFilter(e.target.value)}
+              value={unitTypeFilter}
+              onChange={(e) => setUnitTypeFilter(e.target.value)}
               className="appearance-none pl-3.5 pr-8 py-2 rounded-2xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:border-slate-300 cursor-pointer shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               <option value="ALL">Type Tags</option>
@@ -697,27 +510,12 @@ export default function RoomsInventoryTable() {
             <ChevronDown className="absolute right-2.5 top-2.5 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
           </div>
 
-          {/* Unit Type Filter */}
-          <div className="relative">
-            <select
-              value={unitTypeFilter}
-              onChange={(e) => setUnitTypeFilter(e.target.value)}
-              className="appearance-none pl-3.5 pr-8 py-2 rounded-2xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:border-slate-300 cursor-pointer shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="ALL">Unit Type</option>
-              <option value="Room">Room</option>
-              <option value="Flat | 1RK">1RK</option>
-              <option value="Flat | 1BHK">1BHK</option>
-            </select>
-            <ChevronDown className="absolute right-2.5 top-2.5 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
-          </div>
-
           {/* Filters Reset / Options Button */}
           <button
             onClick={() => {
               setSearch("");
               setFloorFilter("ALL");
-              setTypeTagFilter("ALL");
+
               setVacancyFilter("ALL");
               setStatusFilter("ALL");
               setSharingFilter("ALL");
@@ -728,7 +526,7 @@ export default function RoomsInventoryTable() {
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-2xs transition cursor-pointer"
           >
             <SlidersHorizontal className="h-3.5 w-3.5 text-slate-500" />
-            <span>Filters</span>
+            <span>Reset filters</span>
           </button>
         </div>
       </div>
@@ -758,10 +556,7 @@ export default function RoomsInventoryTable() {
         </button>
 
         {/* Individual Floors Pills */}
-        {(distinctFloors.length > 0
-          ? distinctFloors
-          : ["Ground Floor", "1st Floor", "2nd Floor"]
-        ).map((floorName) => {
+        {distinctFloors.map((floorName) => {
           const isSelected = floorFilter === floorName;
           const shortName = floorName.replace(" Floor", "");
           return (
@@ -851,7 +646,7 @@ export default function RoomsInventoryTable() {
                     {/* Room Rows */}
                     {group.rooms.map((room: any) => {
                       const beds = room.beds || [];
-                      const isMenuOpen = activeMenuRoomId === room.id;
+
 
                       const defaultRoomThumbnail =
                         room.images?.[0] ||
@@ -871,14 +666,14 @@ export default function RoomsInventoryTable() {
                             <div className="flex items-center gap-3">
                               <div className="h-10 w-10 shrink-0 rounded-xl overflow-hidden bg-slate-900 border border-slate-200/80 shadow-2xs group-hover:scale-105 transition">
                                 <img
-                                  src={defaultRoomThumbnail}
+                                  loading="lazy" src={defaultRoomThumbnail}
                                   alt={room.roomNumber}
                                   className="h-full w-full object-cover"
                                 />
                               </div>
                               <div className="flex items-center gap-2">
                                 <span className="font-bold text-sm text-slate-900 group-hover:text-blue-600 transition">
-                                  {room.roomNumber}
+                                  {room.roomNumber} {room.isDisabledForRent && <small className="workspace-tag">Rent disabled</small>}
                                 </span>
                                 <div
                                   title={`${room.floor || "Ground Floor"} · ${
@@ -972,8 +767,8 @@ export default function RoomsInventoryTable() {
                                   setSelectedRoomForChooseBeds(room);
                                   setIsChooseBedsOpen(true);
                                 }}
-                                title="Add Tenant to Empty Bed"
-                                className="h-9 w-9 rounded-xl bg-[#2F54EB] hover:bg-blue-700 text-white flex items-center justify-center shadow-sm shadow-blue-500/25 transition cursor-pointer active:scale-95"
+                                disabled={!room.beds?.some((bed: any) => availableBed(room, bed))} title="Add Tenant to Empty Bed"
+                                className="h-9 w-9 rounded-xl disabled:opacity-40 disabled:cursor-not-allowed bg-[#2F54EB] hover:bg-blue-700 text-white flex items-center justify-center shadow-sm shadow-blue-500/25 transition cursor-pointer active:scale-95"
                               >
                                 <UserPlus className="h-4 w-4" />
                               </button>
@@ -987,99 +782,19 @@ export default function RoomsInventoryTable() {
                                 <Share2 className="h-4 w-4" />
                               </button>
 
-                              {/* 3. Three Dots Dropdown Action Menu */}
-                              <div className="relative">
-                                <button
-                                  onClick={() =>
-                                    setActiveMenuRoomId(isMenuOpen ? null : room.id)
-                                  }
-                                  title="More Options"
-                                  className="h-9 w-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center justify-center shadow-2xs transition cursor-pointer active:scale-95"
-                                >
-                                  <MoreVertical className="h-4 w-4" />
-                                </button>
-
-                                {isMenuOpen && (
-                                  <>
-                                    <div
-                                      className="fixed inset-0 z-40"
-                                      onClick={() => setActiveMenuRoomId(null)}
-                                    />
-                                    <div className="absolute right-0 mt-2 w-48 rounded-2xl bg-white border border-slate-200 p-1.5 shadow-2xl z-50 animate-in fade-in zoom-in-95 text-left text-xs space-y-0.5">
-                                      <button
-                                        onClick={() => {
-                                          setActiveMenuRoomId(null);
-                                          setSelectedRoomForChooseBeds(room);
-                                          setIsChooseBedsOpen(true);
-                                        }}
-                                        className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-slate-700 hover:bg-blue-50 hover:text-blue-600 transition font-medium cursor-pointer"
-                                      >
-                                        <UserPlus className="h-3.5 w-3.5 text-blue-600" />
-                                        <span>Add Tenant</span>
-                                      </button>
-
-                                      <button
-                                        onClick={() => {
-                                          setActiveMenuRoomId(null);
-                                          setEditRoomOpen(true, room);
-                                        }}
-                                        className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-slate-700 hover:bg-blue-50 hover:text-blue-600 transition font-medium cursor-pointer"
-                                      >
-                                        <Edit className="h-3.5 w-3.5 text-slate-500" />
-                                        <span>Edit Room</span>
-                                      </button>
-
-                                      <button
-                                        onClick={() => handleShareRoom(room)}
-                                        className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-slate-700 hover:bg-blue-50 hover:text-blue-600 transition font-medium cursor-pointer"
-                                      >
-                                        <Share2 className="h-3.5 w-3.5 text-slate-500" />
-                                        <span>Share Room</span>
-                                      </button>
-
-                                      <button
-                                        onClick={() => disableRentMutation.mutate(room.id)}
-                                        className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-slate-700 hover:bg-amber-50 hover:text-amber-700 transition font-medium cursor-pointer"
-                                      >
-                                        <Ban className="h-3.5 w-3.5 text-amber-500" />
-                                        <span>
-                                          {room.isDisabledForRent
-                                            ? "Enable for Rent"
-                                            : "Disable for Rent"}
-                                        </span>
-                                      </button>
-
-                                      <button
-                                        onClick={() => publishMutation.mutate(room.id)}
-                                        className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-slate-700 hover:bg-slate-100 transition font-medium cursor-pointer"
-                                      >
-                                        <EyeOff className="h-3.5 w-3.5 text-slate-500" />
-                                        <span>
-                                          {room.isPublished ? "Unpublish" : "Publish"}
-                                        </span>
-                                      </button>
-
-                                      <div className="pt-1 border-t border-slate-100">
-                                        <button
-                                          onClick={() => {
-                                            if (
-                                              confirm(
-                                                `Are you sure you want to delete Room ${room.roomNumber}?`
-                                              )
-                                            ) {
-                                              deleteRoomMutation.mutate(room.id);
-                                            }
-                                          }}
-                                          className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-rose-600 hover:bg-rose-50 transition font-medium cursor-pointer"
-                                        >
-                                          <Trash2 className="h-3.5 w-3.5 text-rose-500" />
-                                          <span>Delete Room</span>
-                                        </button>
-                                      </div>
-                                    </div>
-                                  </>
-                                )}
-                              </div>
+                              <Menu.Root>
+                                <Menu.Trigger asChild><button className="workspace-icon" aria-label={`Actions for room ${room.roomNumber}`}><MoreVertical className="size-4" /></button></Menu.Trigger>
+                                <Menu.Portal><Menu.Content align="end" sideOffset={4} className="z-50 min-w-44 rounded-xl border bg-white p-1 text-sm shadow-lg [&_[role=menuitem]]:rounded-lg [&_[role=menuitem]]:px-3 [&_[role=menuitem]]:py-2 [&_[data-highlighted]]:bg-slate-100 [&_[data-disabled]]:opacity-50">
+                                  <Menu.Item onSelect={() => setEditRoomOpen(true, room)}>Edit room</Menu.Item>
+                                  <Menu.Item disabled={disableRentMutation.isPending} onSelect={() => disableRentMutation.mutate(room)}>
+                                    {room.isDisabledForRent ? "Enable for rent" : "Disable for rent"}
+                                  </Menu.Item>
+                                  <Menu.Item disabled={publishMutation.isPending} onSelect={() => publishMutation.mutate(room)}>{room.isPublished ? "Unpublish" : "Publish"}</Menu.Item>
+                                  <Menu.Item className="text-rose-700" disabled={deleteRoomMutation.isPending} onSelect={() => {
+                                    if (confirm(`Archive room ${room.roomNumber}? Move active tenants and cancel confirmed bookings first.`)) deleteRoomMutation.mutate(room.id);
+                                  }}>Archive room</Menu.Item>
+                                </Menu.Content></Menu.Portal>
+                              </Menu.Root>
                             </div>
                           </td>
                         </tr>
@@ -1093,11 +808,16 @@ export default function RoomsInventoryTable() {
         </div>
       </div>
 
+      {(page > 1 || rooms?.meta.hasMore) && <nav className="flex justify-end gap-2" aria-label="Inventory pages">
+        <button className="workspace-button" disabled={page === 1} onClick={() => setCursor({scope, page: page - 1})}>Previous</button>
+        <button className="workspace-button" disabled={!rooms?.meta.hasMore} onClick={() => setCursor({scope, page: page + 1})}>Next</button>
+      </nav>}
       {/* Choose Beds Modal Popup (ref-3) */}
       <ChooseBedsModal
         isOpen={isChooseBedsOpen}
         onClose={() => setIsChooseBedsOpen(false)}
-        room={selectedRoomForChooseBeds}
+        key={isChooseBedsOpen ? selectedRoomForChooseBeds?.id : "closed"}
+        room={roomList?.find((item) => item.id === selectedRoomForChooseBeds?.id)}
         propertyId={propertyId}
       />
 
@@ -1105,7 +825,7 @@ export default function RoomsInventoryTable() {
       <RoomDrawer
         isOpen={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
-        room={selectedRoomForDrawer}
+        room={roomList?.find((item) => item.id === selectedRoomForDrawer?.id)}
         allRooms={filteredRooms}
         onSelectRoom={(r) => setSelectedRoomForDrawer(r)}
         onOpenChooseBeds={(r) => {

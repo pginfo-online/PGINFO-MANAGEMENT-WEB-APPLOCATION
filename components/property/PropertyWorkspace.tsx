@@ -1,6 +1,8 @@
 "use client";
 
-import { useDeferredValue, useState } from "react";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { availableBed } from "@/lib/room-availability";
+import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { BedDouble, Building2, Plus, Search } from "lucide-react";
@@ -18,12 +20,13 @@ export default function PropertyWorkspace() {
   const [floor, setFloor] = useState("");
   const [editId, setEditId] = useState<string>();
   const [pagination, setPagination] = useState({ scope: "", page: 1 });
-  const term = useDeferredValue(search.trim());
+  const term = useDebouncedValue(search.trim());
   const scope = JSON.stringify([selectedPropertyId, term, floor, vacancy]);
   const page = pagination.scope === scope ? pagination.page : 1;
   const properties = useQuery({
-    queryKey: ["properties", "workspace", term, page],
-    queryFn: () => api.properties.list({ search: term, page, limit: 12 }),
+    queryKey: ["properties", "picker", term, page],
+    queryFn: ({signal}) => api.properties.selector({ search: term, page, limit: 20 }, signal),
+    staleTime: 60_000,
     enabled: !selectedPropertyId,
   });
   const rooms = useQuery({
@@ -60,19 +63,19 @@ export default function PropertyWorkspace() {
       {list.isSuccess && list.data.data.length === 0 && <div className="workspace-card p-8 text-sm text-slate-600">{term || (selectedPropertyId && (floor || vacancy)) ? "No matches found." : selectedPropertyId ? "This property has no rooms yet." : "Add a property to start managing rooms and beds."}</div>}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {!selectedPropertyId && properties.data?.data.map((property) => (
-          <button key={property.id} className="workspace-card interactive p-5 text-left" onClick={() => { setSearch(""); setSelectedPropertyId(property.id, property.name); }}>
+          <button key={property.id} className="workspace-card interactive p-4 text-left" onClick={() => { setSearch(""); setSelectedPropertyId(property.id, property.name); }}>
             <span className="workspace-icon-tile"><Building2 className="size-5" /></span>
-            <h2 className="mt-4 text-lg font-semibold">{property.name}</h2>
-            <p className="mt-1 text-sm text-slate-600">{[property.addressLine1, property.city, property.state].filter(Boolean).join(", ")}</p>
+            <h2 className="mt-2 text-base font-semibold">{property.name}</h2>
+            <p className="mt-1 text-sm text-slate-600">{property.city}</p>
             <p className="mt-4 text-xs font-semibold text-emerald-800">{property.type.replaceAll("_", " ")}</p>
           </button>
         ))}
         {selectedPropertyId && rooms.data?.data.map((room) => (
-          <Link key={room.id} href={`/property/rooms/${room.id}`} className="workspace-card interactive p-5">
-            <div className="flex items-start justify-between gap-3"><span className="workspace-icon-tile"><BedDouble className="size-5" /></span><span className="workspace-tag">{room.status.replaceAll("_", " ")}</span></div>
-            <h2 className="mt-4 text-lg font-semibold">Room {room.roomNumber}</h2>
+          <Link key={room.id} href={`/property/rooms/${room.id}`} className="workspace-card interactive p-4">
+            <div className="flex items-start justify-between gap-3"><span className="workspace-icon-tile"><BedDouble className="size-5" /></span><span className="workspace-tag">{room.isDisabledForRent ? "Rent disabled" : room.status.replaceAll("_", " ")}</span></div>
+            <h2 className="mt-2 text-base font-semibold">Room {room.roomNumber}</h2>
             <p className="mt-1 text-sm text-slate-600">{[room.floor != null ? `Floor ${room.floor}` : null, room.sharingType?.replaceAll("_", " ")].filter(Boolean).join(" · ")}</p>
-            <div className="mt-4 flex flex-wrap justify-between gap-2 border-t border-slate-100 pt-3 text-sm"><span>{room.beds?.filter((bed) => bed.status === "AVAILABLE").length ?? 0} available beds</span><strong>{formatINR(room.rentAmount)}</strong></div>
+            <div className="mt-4 flex flex-wrap justify-between gap-2 border-t border-slate-100 pt-3 text-sm"><span>{room.beds?.filter((bed) => availableBed(room, bed)).length ?? 0} available beds</span><strong>{formatINR(room.rentAmount)}</strong></div>
           </Link>
         ))}
       </div>

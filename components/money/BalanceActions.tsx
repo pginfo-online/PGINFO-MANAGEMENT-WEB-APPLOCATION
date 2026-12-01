@@ -3,7 +3,7 @@
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { Copy, QrCode, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, authStorage } from "@/lib/api/client";
 import { formatINR } from "@/lib/utils";
@@ -32,6 +32,26 @@ export default function BalanceActions({ id, close }: { id: string; close: () =>
     mutationFn: () => api.money.createPaymentLink(id),
     onSuccess() { void reminder.refetch(); },
   });
+  const qr = useMutation({
+    mutationFn: () => api.money.createPaymentQr(id),
+    onSuccess() { void reminder.refetch(); },
+  });
+  const balanceReminder = useMutation({
+    mutationFn: () => api.announcements.sendRentReminders({ residentId: id, channel: "WHATSAPP" }),
+    onSuccess(result) {
+      if (result.remindersSent) toast.success("Reminder accepted by WhatsApp");
+      else toast.error(result.whatsappError ?? "No reminder was sent. Check this tenant’s balance and WhatsApp preference.");
+    },
+    onError(error) { toast.error(error.message); },
+  });
+  const send = useMutation({
+    mutationFn: async () => {
+      const result = await api.money.sendPaymentLink(id);
+      if (!result.success) throw new Error(result.error ?? "WhatsApp rejected the payment link");
+    },
+    onSuccess() { toast.success("Payment link accepted by WhatsApp"); void reminder.refetch(); },
+    onError(error) { toast.error(error.message); },
+  });
   const save = useMutation({
     mutationFn: (form: FormData) => {
       const description = String(form.get("description")).trim();
@@ -51,7 +71,7 @@ export default function BalanceActions({ id, close }: { id: string; close: () =>
     },
   });
   const data = reminder.data;
-  const pending = link.isPending || save.isPending;
+  const pending = link.isPending || send.isPending || save.isPending || qr.isPending || balanceReminder.isPending;
   const mobile = data?.resident.whatsappNumber || data?.resident.mobile;
   const tenantUrl = data ? contactUrl(mobile, data.message) : undefined;
   const parentUrl = data ? contactUrl(data.resident.parentPhone, `Hello ${data.resident.parentName ?? "there"}, ${data.resident.firstName} has an outstanding balance of ${formatINR(data.totalDues)}. ${data.paymentLink ? `Payment link: ${data.paymentLink}` : "Please contact the property manager for payment details."}`) : undefined;
@@ -70,9 +90,32 @@ export default function BalanceActions({ id, close }: { id: string; close: () =>
               <p className="break-words rounded-lg bg-emerald-50 p-4 text-sm">{data.message}</p>
               <div className="mt-4 flex flex-wrap gap-2">
                 {!data.paymentLink && data.totalDues > 0 && <button className="workspace-button primary" disabled={pending} onClick={() => link.mutate()}>{link.isPending ? "Creating…" : "Create payment link"}</button>}
+                {data.totalDues > 0 && <>
+                  <button className="workspace-button" disabled={pending} onClick={() => qr.mutate()}><QrCode className="size-4" /> {qr.isPending ? "Generating…" : "Payment QR"}</button>
+                  <button className="workspace-button" disabled={pending} onClick={() => balanceReminder.mutate()}>{balanceReminder.isPending ? "Sending…" : "Send balance reminder"}</button>
+                </>}
+                {data.paymentLink && <>
+                  <button className="workspace-button" onClick={() => {
+                    if (!navigator.clipboard) {
+                      toast.info("Select the payment link in the reminder to copy it.");
+                      return;
+                    }
+                    void navigator.clipboard.writeText(data.paymentLink!).then(
+                      () => toast.success("Payment link copied"), () => toast.error("Could not copy. Select the link in the reminder to copy it."),
+                    );
+                  }}><Copy className="size-4" /> Copy payment link</button>
+                  <button className="workspace-button" disabled={pending} onClick={() => send.mutate()}>{send.isPending ? "Sending…" : "Send link via WhatsApp"}</button>
+                </>}
                 {tenantUrl && <a className="workspace-button" href={tenantUrl} target="_blank" rel="noopener noreferrer">WhatsApp tenant</a>}
                 {parentUrl && <a className="workspace-button" href={parentUrl} target="_blank" rel="noopener noreferrer">WhatsApp parent</a>}
               </div>
+              {qr.data && qr.data.paymentLink === data.paymentLink && <figure className="mt-4 grid justify-items-center rounded-xl border border-slate-200 bg-white p-3">
+                {/* The server generates an inline PNG for the verified payment URL. */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={qr.data.qrImageUrl} alt="Scan to open the Cashfree rent checkout" width={200} height={200} />
+                <figcaption className="text-center text-sm text-slate-700">{formatINR(qr.data.amount)} · Expires {new Date(qr.data.expiresAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</figcaption>
+              </figure>}
+              {qr.error && <p role="alert" className="mt-3 text-sm text-rose-700">{qr.error.message}</p>}
               {link.error && <p role="alert" className="mt-3 text-sm text-rose-700">{link.error.message}</p>}
             </>}
           </>}
