@@ -411,6 +411,9 @@ export type RentMandate = {
   shortUrl?: string | null;
   nextChargeDate?: string | null;
   failureReason?: string | null;
+  cancellationRequestedAt?: string | null;
+  authorizationExpiresAt?: string | null;
+  cashfreePayments?: { status: string; cashfreeChargeDate?: string | null; cashfreeChargeSentAt?: string | null }[];
 };
 export type CashfreeCollection = {
   id: string;
@@ -1197,6 +1200,7 @@ export const api = {
       `/rent/mandates/${id}/resend-invite`, { method: "POST" },
     ),
     cancel: (id: string) => request(`/rent/mandates/${id}/cancel`, { method: "POST" }),
+    refresh: (id: string) => request<RentMandate>(`/rent/mandates/${id}/refresh`, { method: "POST" }),
   },
 
   payouts: {
