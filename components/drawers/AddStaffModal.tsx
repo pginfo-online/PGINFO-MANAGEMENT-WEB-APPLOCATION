@@ -99,11 +99,11 @@ export default function AddStaffModal({ staff, onClose }: { staff?: StaffDetails
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex justify-end animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex justify-end backdrop-enter"
       onClick={closeDrawer}
     >
       <div
-        className="w-full max-w-md bg-white h-full shadow-2xl flex flex-col justify-between text-slate-800 animate-in slide-in-from-right duration-300"
+        className="w-full max-w-md bg-white h-full shadow-2xl flex flex-col justify-between text-slate-800 workspace-drawer"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="p-5 border-b border-slate-100 flex items-center justify-between">

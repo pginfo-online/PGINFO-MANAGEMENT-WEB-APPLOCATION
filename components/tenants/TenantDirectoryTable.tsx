@@ -24,6 +24,8 @@ import { api, authStorage } from "@/lib/api/client";
 import { usePropertyStore, useUiStore } from "@/lib/store";
 import { formatDate, formatINR } from "@/lib/utils";
 import BalanceActions from "../money/BalanceActions";
+import ReminderBatchStatus from "../communications/ReminderBatchStatus";
+import { useReminderBatch } from "../communications/useReminderBatch";
 import { PageHeading, QueryError, Skeleton } from "../layout/WorkspaceUI";
 
 const statuses = [
@@ -150,21 +152,7 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
     authStorage.getUser()?.activeOrganizationRole ?? "",
   );
 
-  const reminders = useMutation({
-    mutationFn: (kind: "rent" | "autopay") =>
-      api.announcements.sendRentReminders({
-        kind,
-        channel: "WHATSAPP",
-        propertyId: selectedPropertyId ?? undefined,
-        residentIds: selected.length ? selected : undefined,
-      }),
-    onSuccess: (result) => {
-      const status = `${result.remindersSent} reminders accepted · ${result.failedCount} failures`;
-      if (result.whatsappError) toast.error(status, { description: result.whatsappError });
-      else toast.info(status);
-    },
-    onError: (error) => toast.error(error.message),
-  });
+  const reminders = useReminderBatch();
 
   const report = useMutation({
     mutationFn: () =>
@@ -189,7 +177,7 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
         `Send ${kind === "autopay" ? "autopay" : "rent payment"} reminders for ${scopeLabel}?`,
       )
     ) {
-      reminders.mutate(kind);
+      reminders.start({ kind, propertyId: selectedPropertyId ?? undefined, residentIds: selected.length ? selected : undefined });
     }
   }
 
@@ -265,14 +253,14 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
         <div className="mb-4 flex flex-wrap gap-2">
           <button
             className="workspace-button"
-            disabled={reminders.isPending}
+            disabled={reminders.active && !reminders.terminal}
             onClick={() => sendReminder("rent")}
           >
             WhatsApp rent reminders
           </button>
           <button
             className="workspace-button"
-            disabled={reminders.isPending}
+            disabled={reminders.active && !reminders.terminal}
             onClick={() => sendReminder("autopay")}
           >
             Autopay reminders
@@ -287,7 +275,9 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
         </div>
       )}
 
-      {/* Search & Filter Row matching ref-5 */}
+      {!former && <ReminderBatchStatus tracker={reminders} />}
+
+      {/* Search and filters */}
       <div className="mb-4 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 flex-wrap">

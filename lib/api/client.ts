@@ -48,12 +48,17 @@ export interface SendOtpResponse {
   resendAfterSeconds: number;
 }
 
+export type MealSchedule = {
+  version: number;
+  days: { breakfast: string; lunch: string; dinner: string }[];
+};
+
 export type MemberRole = "ADMIN" | "MANAGER" | "STAFF" | "VIEWER";
 
 interface OrganizationMember {
   id: string;
   role: MemberRole | "OWNER";
-  user: { id: string; email: string; firstName: string; lastName?: string };
+  user: { id: string; email: string | null; mobile: string | null; firstName: string; lastName?: string };
 }
 
 export interface OrganizationSummary {
@@ -156,38 +161,10 @@ async function finalizeAuthSession(
   }
 }
 
-type PasswordCredentials = ({ email: string } | { mobile: string }) & {
-  password: string;
-};
-
 export const authActions = {
-  async login(credentials: PasswordCredentials): Promise<UserProfile> {
-    const res = await api.auth.login(credentials);
-    return finalizeAuthSession(res);
-  },
-
   async loginWithOtp(payload: { mobile: string; otp: string }): Promise<UserProfile> {
     const res = await api.auth.loginWithOtp(payload);
     return finalizeAuthSession(res);
-  },
-
-  async register(data: {
-    email: string;
-    password: string;
-    firstName: string;
-    lastName?: string;
-    mobile?: string;
-    organizationName?: string;
-  }): Promise<UserProfile> {
-    const res = await api.auth.register({
-      email: data.email,
-      password: data.password,
-      firstName: data.firstName,
-      lastName: data.lastName,
-      mobile: data.mobile,
-      organizationName: data.organizationName,
-    });
-    return finalizeAuthSession(res, data.organizationName);
   },
 
   async registerWithOtp(data: {
@@ -250,10 +227,15 @@ export const authActions = {
 let refreshInFlight: Promise<string | null> | undefined;
 
 async function refreshSession(token: string, refreshToken: string, organizationId: string | null) {
+  const currentSession = () => authStorage.getOrgId() === organizationId && authStorage.getRefreshToken() === refreshToken;
+  if (!currentSession() || authStorage.getToken() !== token) {
+    return authStorage.getOrgId() === organizationId ? authStorage.getToken() : null;
+  }
   const response = await fetch(`${API_BASE}/auth/refresh`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ refreshToken, organizationId: organizationId ?? undefined }),
+    signal: AbortSignal.timeout(12_000),
   });
 
   if (authStorage.getToken() !== token || authStorage.getRefreshToken() !== refreshToken) return null;
@@ -271,16 +253,13 @@ async function request<T>(
   options: RequestInit = {},
   retry = true
 ): Promise<T> {
-  const isAuthPublicPath =
-    path.startsWith("/auth/login") ||
-    path.startsWith("/auth/register") ||
-    path.startsWith("/auth/otp/");
+  const isAuthPublicPath = path.startsWith("/auth/otp/");
   const token = authStorage.getToken();
   const orgId = authStorage.getOrgId();
   const userId = authStorage.getUser()?.id;
   const headers = new Headers(options.headers || {});
 
-  if (!headers.has("Content-Type") && !(options.body instanceof FormData)) {
+  if (options.body != null && !headers.has("Content-Type") && !(options.body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
   }
 
@@ -290,9 +269,11 @@ async function request<T>(
 
   const url = path.startsWith("http") ? path : `${API_BASE}${path}`;
 
+  const deadline = AbortSignal.timeout(25_000);
   const res = await fetch(url, {
     ...options,
     headers,
+    signal: options.signal ? AbortSignal.any([options.signal, deadline]) : deadline,
   });
 
   if (!res.ok) {
@@ -309,9 +290,13 @@ async function request<T>(
       const current = authStorage.getToken();
       let next = sameScope() ? current : null;
       if (next === token && refreshToken) {
-        refreshInFlight ??= refreshSession(token, refreshToken, orgId).finally(() => {
-          refreshInFlight = undefined;
-        });
+        async function rotate() {
+          const refresh = () => refreshSession(token!, refreshToken!, orgId);
+          return navigator.locks
+            ? await navigator.locks.request("pginfo-refresh-token", refresh)
+            : await refresh();
+        }
+        refreshInFlight ??= rotate().finally(() => { refreshInFlight = undefined; });
         next = await refreshInFlight;
       }
       if (next && next !== token && sameScope() && next === authStorage.getToken()) {
@@ -351,6 +336,7 @@ export type ReminderBatchResult = {
   failedResidentIds: string[];
   whatsapp: { accepted: number; failed: number; skipped: number };
   whatsappError?: string | null;
+  whatsappUnconfirmed?: number;
 };
 
 // ─────────────────────────────────────────────────────────────
@@ -596,23 +582,6 @@ function queryString(params: Record<string, string | number | undefined>) {
 export const api = {
   // Auth & Org
   auth: {
-    login: (credentials: PasswordCredentials) =>
-      request<{ tokens: AuthTokens; user: UserProfile }>("/auth/login", {
-        method: "POST",
-        body: JSON.stringify(credentials),
-      }),
-    register: (payload: {
-      email: string;
-      password: string;
-      firstName: string;
-      lastName?: string;
-      mobile?: string;
-      organizationName?: string;
-    }) =>
-      request<{ tokens: AuthTokens; user: UserProfile }>("/auth/register", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      }),
     sendOtp: (payload: { mobile: string; purpose: "LOGIN" | "REGISTER"; email?: string }) =>
       request<SendOtpResponse>("/auth/otp/send", {
         method: "POST",
@@ -660,9 +629,9 @@ export const api = {
   },
 
   members: {
-    list: (orgId: string) => request<OrganizationMember[]>(`/organizations/${orgId}/members`),
-    add: (orgId: string, email: string, role: MemberRole) =>
-      request(`/organizations/${orgId}/members`, { method: "POST", body: JSON.stringify({ email, role }) }),
+    list: (orgId: string, signal?: AbortSignal) => request<OrganizationMember[]>(`/organizations/${orgId}/members`, { signal }),
+    add: (orgId: string, mobile: string, role: MemberRole) =>
+      request(`/organizations/${orgId}/members`, { method: "POST", body: JSON.stringify({ mobile, role }) }),
     update: (orgId: string, id: string, role: MemberRole) =>
       request(`/organizations/${orgId}/members/${id}`, { method: "PATCH", body: JSON.stringify({ role }) }),
     remove: (orgId: string, id: string) =>
@@ -727,6 +696,13 @@ export const api = {
 
   // Properties
   properties: {
+    mealSchedule: (propertyId: string, signal?: AbortSignal) =>
+      request<MealSchedule>(`/properties/${propertyId}/meal-schedule`, { signal }),
+    saveMealSchedule: (propertyId: string, schedule: MealSchedule) =>
+      request<MealSchedule>(`/properties/${propertyId}/meal-schedule`, {
+        method: "PUT", body: JSON.stringify(schedule),
+      }),
+    locations: (signal?: AbortSignal) => request<Record<string, string[]>>("/properties/locations", { signal }),
     selector: (params: {search?: string; page?: number; limit?: number} = {}, signal?: AbortSignal) =>
       request<OffsetPage<{id: string; name: string; type: string; city?: string; roomCount: number}>>(
         `/properties?${queryString({...params, view: "selector"})}`, {signal}),
@@ -740,7 +716,7 @@ export const api = {
       const qs = sp.toString() ? `?${sp.toString()}` : "";
       return request<{ data: any[]; meta: any }>(`/properties${qs}`);
     },
-    get: (id: string) => request<any>(`/properties/${id}`),
+    get: (id: string, signal?: AbortSignal) => request<any>(`/properties/${id}`, { signal }),
     create: (data: any) =>
       request<any>("/properties", {
         method: "POST",
@@ -917,7 +893,7 @@ export const api = {
       year?: number;
       page?: number;
       limit?: number;
-    }) => {
+    }, signal?: AbortSignal) => {
       const sp = new URLSearchParams();
       if (params?.propertyId) sp.set("propertyId", params.propertyId);
       if (params?.residentId) sp.set("residentId", params.residentId);
@@ -928,7 +904,7 @@ export const api = {
       if (params?.page) sp.set("page", String(params.page));
       if (params?.limit) sp.set("limit", String(params.limit || 50));
       const qs = sp.toString() ? `?${sp.toString()}` : "";
-      return request<{ data: any[]; meta: any }>(`/billing/records${qs}`);
+      return request<{ data: any[]; meta: any }>(`/billing/records${qs}`, { signal });
     },
     get: (id: string) => request<any>(`/billing/records/${id}`),
     generateMonthlyDues: (data: { propertyId?: string; billingMonth: number; billingYear: number }) =>
@@ -1174,10 +1150,14 @@ export const api = {
       }),
     send: (id: string) =>
       request<any>(`/announcements/${id}/send`, { method: "POST" }),
-    queueRentReminders: (data: { requestId: string; propertyId?: string; residentIds?: string[]; channel: "WHATSAPP" }) =>
+    queueRentReminders: (data: { requestId: string; propertyId?: string; residentIds?: string[]; kind?: "rent" | "autopay"; channel: "WHATSAPP" }) =>
       request<{ requestId: string }>("/announcements/reminders/rent/batches", {
         method: "POST", body: JSON.stringify(data),
       }),
+    whatsappHistory: (residentId: string, signal?: AbortSignal) =>
+      request<{ kind: "rent" | "autopay" | "payment_link"; status: string; requestedAt: string; statusAt: string | null; failureCode: string | null }[]>(
+        `/announcements/reminders/whatsapp/${residentId}`, { signal },
+      ),
     reminderBatch: (id: string, signal?: AbortSignal) =>
       request<{ state: string; result: ReminderBatchResult | null }>(`/announcements/reminders/rent/batches/${id}`, { signal }),
     sendRentReminders: (data: { propertyId?: string; residentId?: string; residentIds?: string[]; kind?: "rent" | "autopay"; channel: "WHATSAPP" | "EMAIL" | "BOTH" }) =>
@@ -1204,8 +1184,8 @@ export const api = {
   },
 
   payouts: {
-    cashfreeCollections: (page: number) => request<OffsetPage<CashfreeCollection> & CashfreeCollections>(
-      `/payouts/cashfree/collections?page=${page}`,
+    cashfreeCollections: (page: number, signal?: AbortSignal) => request<OffsetPage<CashfreeCollection> & CashfreeCollections>(
+      `/payouts/cashfree/collections?page=${page}`, { signal },
     ),
     commission: () => request<{ policy: { type: "PERCENTAGE" | "FIXED" | "EXEMPT"; value: number } | null }>("/payouts/cashfree/commission"),
     onboardCashfree: (id: string, data: { pan: string; account_type: string; business_type: string; gst?: string }) =>

@@ -16,13 +16,13 @@ export default function OrganizationAccess() {
   const members = useQuery({
     queryKey: key,
     enabled: !!orgId,
-    queryFn: () => api.members.list(orgId!),
+    queryFn: ({ signal }) => api.members.list(orgId!, signal),
   });
   const update = useMutation({
     mutationFn: (
-      change: { email: string; role: MemberRole } | { id: string; role?: MemberRole },
+      change: { mobile: string; role: MemberRole } | { id: string; role?: MemberRole },
     ) => {
-      if ("email" in change) return api.members.add(orgId!, change.email, change.role);
+      if ("mobile" in change) return api.members.add(orgId!, change.mobile, change.role);
       if (change.role) return api.members.update(orgId!, change.id, change.role);
       return api.members.remove(orgId!, change.id);
     },
@@ -51,7 +51,7 @@ export default function OrganizationAccess() {
             const data = new FormData(form);
             update.mutate(
               {
-                email: String(data.get("email")).trim().toLowerCase(),
+                mobile: String(data.get("mobile")).trim(),
                 role: data.get("role") as MemberRole,
               },
               { onSuccess: () => form.reset() },
@@ -59,8 +59,8 @@ export default function OrganizationAccess() {
           }}
         >
           <label>
-            Registered email
-            <input type="email" name="email" required />
+            Verified mobile number
+            <input type="tel" name="mobile" placeholder="10-digit mobile number" maxLength={24} required />
           </label>
           <label>
             Role
@@ -107,12 +107,12 @@ export default function OrganizationAccess() {
                 return (
                   <tr key={member.id} className="hover:bg-slate-50/70 transition">
                     <td className="py-3 px-4 font-semibold text-slate-900">{fullName}</td>
-                    <td className="py-3 px-4 text-slate-600">{member.user.email || "—"}</td>
+                    <td className="py-3 px-4 text-slate-600">{member.user.mobile || member.user.email || "—"}</td>
                     <td className="py-3 px-4">
                       {editable ? (
                         <select
                           className="workspace-button"
-                          aria-label={`Role for ${member.user.email || fullName}`}
+                          aria-label={`Role for ${member.user.mobile || member.user.email || fullName}`}
                           disabled={update.isPending}
                           value={member.role}
                           onChange={(event) =>
@@ -138,7 +138,7 @@ export default function OrganizationAccess() {
                           onClick={() => {
                             if (
                               confirm(
-                                `Remove workspace access for ${member.user.email || fullName}?`,
+                                `Remove workspace access for ${member.user.mobile || member.user.email || fullName}?`,
                               )
                             ) {
                               update.mutate({ id: member.id });
@@ -167,13 +167,13 @@ export default function OrganizationAccess() {
               <strong>
                 {[member.user.firstName, member.user.lastName].filter(Boolean).join(" ")}
               </strong>
-              <p className="break-all text-slate-600">{member.user.email || "—"}</p>
+              <p className="break-all text-slate-600">{member.user.mobile || member.user.email || "—"}</p>
             </div>
             {canManage && member.role !== "OWNER" && member.user.id !== user?.id ? (
               <>
                 <select
                   className="workspace-button"
-                  aria-label={`Role for ${member.user.email}`}
+                  aria-label={`Role for ${member.user.mobile || member.user.email || member.user.firstName}`}
                   disabled={update.isPending}
                   value={member.role}
                   onChange={(event) =>
@@ -188,7 +188,7 @@ export default function OrganizationAccess() {
                   className="workspace-button"
                   disabled={update.isPending}
                   onClick={() => {
-                    if (confirm(`Remove workspace access for ${member.user.email}?`)) {
+                    if (confirm(`Remove workspace access for ${member.user.mobile || member.user.email || member.user.firstName}?`)) {
                       update.mutate({ id: member.id });
                     }
                   }}

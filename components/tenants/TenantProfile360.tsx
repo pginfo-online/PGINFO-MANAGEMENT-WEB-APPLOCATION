@@ -32,8 +32,8 @@ export default function TenantProfile360({ tenantId }: { tenantId: string }) {
     onError(error) { toast.error(error.message); },
   });
   const profile = useQuery({ queryKey: ["resident", tenantId], queryFn: () => api.residents.get(tenantId) });
-  const dues = useQuery({ queryKey: ["billing", "resident", tenantId, page], queryFn: () => api.billing.list({ residentId: tenantId, page, limit: 20 }), enabled: profile.isSuccess && view === "Charges" });
-  const payments = useQuery({ queryKey: ["payments", "resident", tenantId, page], queryFn: () => api.payments.list({ residentId: tenantId, page, limit: 20 }), enabled: profile.isSuccess && view === "Payments" });
+  const dues = useQuery({ queryKey: ["billing", "resident", tenantId, page], queryFn: ({ signal }) => api.billing.list({ residentId: tenantId, page, limit: 20 }, signal), enabled: profile.isSuccess && view === "Charges" });
+  const payments = useQuery({ queryKey: ["payments", "resident", tenantId, page], queryFn: ({ signal }) => api.payments.list({ residentId: tenantId, page, limit: 20 }, signal), enabled: profile.isSuccess && view === "Payments" });
   const activity = useQuery({ queryKey: ["resident", tenantId, "activity", page], queryFn: ({ signal }) => api.dashboard.activity("Resident", tenantId, signal, page), enabled: profile.isSuccess && view === "Activity" });
   if (profile.isPending) return <Skeleton layout="cards" count={5} />;
   if (profile.error) return <QueryError error={profile.error} retry={() => void profile.refetch()} />;

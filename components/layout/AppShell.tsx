@@ -55,7 +55,6 @@ function subscribeToStorage(notify: () => void) {
 }
 
 export default function AppShell({ children }: AppShellProps) {
-  const isAddRoomOpen = useUiStore((state) => state.isAddRoomOpen);
   const isAddStaffOpen = useUiStore((state) => state.isAddStaffOpen);
   const isSearchOpen = useUiStore((state) => state.isSearchOpen);
   const isPropertySelectorOpen = useUiStore((state) => state.isPropertySelectorOpen);
@@ -69,16 +68,16 @@ export default function AppShell({ children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const hasSession = useSyncExternalStore(subscribeToStorage, readSession, () => null);
-  const isAuthRoute = pathname === "/login" || pathname === "/signup";
+  const isPublicRoute = pathname === "/login" || pathname === "/signup" || pathname === "/rent/autopay";
 
   useEffect(() => {
-    if (hasSession === false && !isAuthRoute) {
+    if (hasSession === false && !isPublicRoute) {
       const next = window.location.pathname + window.location.search;
       router.replace(`/login?next=${encodeURIComponent(next)}`);
     }
-  }, [hasSession, isAuthRoute, router]);
+  }, [hasSession, isPublicRoute, router]);
 
-  if (isAuthRoute) return children;
+  if (isPublicRoute) return children;
   if (!hasSession) return <main className="mx-auto max-w-5xl p-8"><Skeleton layout="cards" count={8} /></main>;
 
   return (
@@ -99,7 +98,7 @@ export default function AppShell({ children }: AppShellProps) {
       {isAddRentDuesOpen && <AddRentDuesDrawer />}
       {isReceivePaymentOpen && <CollectPaymentDrawer />}
       {isAddExpenseOpen && <AddExpenseModal />}
-      {isAddRoomOpen && <AddRoomModal />}
+      <AddRoomModal />
       {isEditRoomOpen && <EditRoomModal />}
       {isAddComplaintOpen && <AddComplaintModal />}
       {isAddStaffOpen && <AddStaffModal />}

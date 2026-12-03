@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, QrCode, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, authStorage } from "@/lib/api/client";
-import { formatINR } from "@/lib/utils";
+import { formatDate, formatINR } from "@/lib/utils";
 import { QueryError, Skeleton } from "../layout/WorkspaceUI";
 
 const tabs = ["Reminder", "Discount", "Remark"] as const;
@@ -21,12 +21,18 @@ function contactUrl(phone: string | undefined, message: string) {
 
 export default function BalanceActions({ id, close }: { id: string; close: () => void }) {
   const [tab, setTab] = useState<Tab>("Reminder");
+  const [showHistory, setShowHistory] = useState(false);
   const [minimum, setMinimum] = useState<"FULL" | "CUSTOM">("FULL");
   const client = useQueryClient();
   const canDiscount = ["OWNER", "ADMIN", "MANAGER"].includes(authStorage.getUser()?.activeOrganizationRole ?? "");
   const reminder = useQuery({
     queryKey: ["money", "reminder", id],
     queryFn: ({ signal }) => api.money.reminder(id, signal),
+  });
+  const history = useQuery({
+    queryKey: ["whatsapp-delivery", id],
+    queryFn: ({ signal }) => api.announcements.whatsappHistory(id, signal),
+    enabled: canDiscount && showHistory && tab === "Reminder",
   });
   const link = useMutation({
     mutationFn: () => api.money.createPaymentLink(id),
@@ -39,7 +45,10 @@ export default function BalanceActions({ id, close }: { id: string; close: () =>
   const balanceReminder = useMutation({
     mutationFn: () => api.announcements.sendRentReminders({ residentId: id, channel: "WHATSAPP" }),
     onSuccess(result) {
-      if (result.remindersSent) toast.success("Reminder accepted by WhatsApp");
+      if (result.remindersSent) {
+        toast.success("Reminder accepted by WhatsApp");
+        void client.invalidateQueries({ queryKey: ["whatsapp-delivery", id] });
+      }
       else toast.error(result.whatsappError ?? "No reminder was sent. Check this tenant’s balance and WhatsApp preference.");
     },
     onError(error) { toast.error(error.message); },
@@ -49,7 +58,10 @@ export default function BalanceActions({ id, close }: { id: string; close: () =>
       const result = await api.money.sendPaymentLink(id);
       if (!result.success) throw new Error(result.error ?? "WhatsApp rejected the payment link");
     },
-    onSuccess() { toast.success("Payment link accepted by WhatsApp"); void reminder.refetch(); },
+    onSuccess() {
+      toast.success("Payment link accepted by WhatsApp");
+      void client.invalidateQueries({ queryKey: ["whatsapp-delivery", id] });
+    },
     onError(error) { toast.error(error.message); },
   });
   const save = useMutation({
@@ -87,7 +99,7 @@ export default function BalanceActions({ id, close }: { id: string; close: () =>
             {reminder.isPending && <Skeleton count={2} />}
             {reminder.error && <QueryError error={reminder.error} retry={() => void reminder.refetch()} />}
             {data && <>
-              <p className="break-words rounded-lg bg-emerald-50 p-4 text-sm">{data.message}</p>
+              <p className="workspace-muted-panel break-words rounded-lg p-4 text-sm">{data.message}</p>
               <div className="mt-4 flex flex-wrap gap-2">
                 {!data.paymentLink && data.totalDues > 0 && <button className="workspace-button primary" disabled={pending} onClick={() => link.mutate()}>{link.isPending ? "Creating…" : "Create payment link"}</button>}
                 {data.totalDues > 0 && <>
@@ -118,6 +130,19 @@ export default function BalanceActions({ id, close }: { id: string; close: () =>
               {qr.error && <p role="alert" className="mt-3 text-sm text-rose-700">{qr.error.message}</p>}
               {link.error && <p role="alert" className="mt-3 text-sm text-rose-700">{link.error.message}</p>}
             </>}
+            {canDiscount && <details className="mt-4 rounded-xl border border-slate-200 p-3" onToggle={(event) => setShowHistory(event.currentTarget.open)}>
+              <summary className="cursor-pointer text-sm font-semibold">WhatsApp delivery history</summary>
+              {showHistory && <div className="mt-3 space-y-2">
+                {history.isPending && <Skeleton count={2} />}
+                {history.error && <QueryError error={history.error} retry={() => void history.refetch()} />}
+                {history.data?.length === 0 && <p className="text-sm text-slate-600">No accepted WhatsApp messages yet.</p>}
+                {history.data?.map((item, index) => <div key={`${item.requestedAt}-${index}`} className="flex flex-wrap justify-between gap-2 border-t border-slate-200 py-2 text-sm">
+                  <span>{item.kind === "payment_link" ? "Payment link" : item.kind === "autopay" ? "Autopay reminder" : "Rent reminder"}</span>
+                  <span className="text-slate-600">{item.status.replaceAll("_", " ")} · {formatDate(item.statusAt || item.requestedAt)}</span>
+                </div>)}
+                {history.data && <button className="workspace-button" type="button" onClick={() => void history.refetch()} disabled={history.isFetching}>Refresh status</button>}
+              </div>}
+            </details>}
           </>}
           {tab !== "Reminder" && <form className="workspace-form" key={tab} onSubmit={(event) => {
             event.preventDefault();

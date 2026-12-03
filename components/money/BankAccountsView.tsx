@@ -96,7 +96,7 @@ function OwnerRentCollections() {
   const [page, setPage] = useState(1);
   const collections = useQuery({
     queryKey: ["payouts", "cashfree-collections", page],
-    queryFn: () => api.payouts.cashfreeCollections(page),
+    queryFn: ({ signal }) => api.payouts.cashfreeCollections(page, signal),
     refetchInterval: 30_000,
   });
   const summary = collections.data?.summary;

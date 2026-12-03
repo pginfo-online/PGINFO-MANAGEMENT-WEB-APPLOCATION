@@ -47,11 +47,11 @@ export default function ChooseBedsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 backdrop-enter"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800 animate-in zoom-in-95 duration-200"
+        className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden text-slate-800 panel-enter"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -107,7 +107,7 @@ export default function ChooseBedsModal({
                           isOccupied
                             ? "border-slate-300 bg-slate-200/60 text-transparent"
                             : isSelected
-                            ? "bg-[#2F54EB] border-[#2F54EB] text-white"
+                            ? "bg-brand border-brand text-on-brand"
                             : "border-slate-300 bg-white"
                         )}
                       >
@@ -145,8 +145,8 @@ export default function ChooseBedsModal({
               className={cn(
                 "w-full py-3.5 rounded-2xl text-white font-bold text-sm shadow-md transition cursor-pointer flex items-center justify-center gap-2",
                 selectedBedId
-                  ? "bg-[#2F54EB] hover:bg-blue-700 shadow-blue-500/25 active:scale-[0.99]"
-                  : "bg-[#9CB0F8] cursor-not-allowed shadow-none"
+                  ? "bg-brand brand-hover shadow-blue-500/25 active:scale-[0.99]"
+                  : "bg-slate-100 !text-slate-600 cursor-not-allowed shadow-none"
               )}
             >
               Confirm beds

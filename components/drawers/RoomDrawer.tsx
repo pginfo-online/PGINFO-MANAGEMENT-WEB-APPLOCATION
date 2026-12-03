@@ -172,13 +172,13 @@ export default function RoomDrawer({
     <div className="fixed inset-0 z-50 overflow-hidden">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/40 backdrop-blur-xs transition-opacity animate-in fade-in duration-300"
+        className="fixed inset-0 bg-black/40 backdrop-blur-xs transition-opacity backdrop-enter"
         onClick={onClose}
       />
 
       {/* Drawer Container */}
       <div className="fixed inset-y-0 right-0 z-50 flex max-w-full">
-        <div className="w-screen max-w-lg bg-white shadow-2xl border-l border-slate-200 flex flex-col justify-between animate-in slide-in-from-right duration-300">
+        <div className="w-screen max-w-lg bg-white shadow-2xl border-l border-slate-200 flex flex-col justify-between workspace-drawer">
           {/* Header */}
           <div className="border-b border-slate-100 bg-white">
             <div className="flex items-center justify-between px-6 py-4">
@@ -227,7 +227,7 @@ export default function RoomDrawer({
                     className={cn(
                       "py-3 text-xs font-semibold border-b-2 transition cursor-pointer",
                       isActive
-                        ? "border-[#2F54EB] text-[#2F54EB] font-bold"
+                        ? "border-brand text-brand font-bold"
                         : "border-transparent text-slate-500 hover:text-slate-800"
                     )}
                   >
@@ -241,7 +241,7 @@ export default function RoomDrawer({
           {/* Drawer Body */}
           <div className="flex-1 overflow-y-auto p-6 space-y-6">
             {activeTab === "Room" && (
-              <div className="space-y-6 animate-in fade-in duration-200">
+              <div className="space-y-6 backdrop-enter">
                 {/* Photo & Main Info Block */}
                 <div className="flex flex-col sm:flex-row gap-5 items-start">
                   {/* Photo */}
@@ -261,7 +261,7 @@ export default function RoomDrawer({
                           {room.roomNumber}
                         </h3>
                         <div className="flex items-baseline gap-1 mt-0.5">
-                          <span className="text-xl font-bold text-[#2F54EB]">
+                          <span className="text-xl font-bold text-brand">
                             {formatINR(room.rentAmount)}
                           </span>
                           <span className="text-xs text-slate-400">/bed</span>
@@ -438,7 +438,7 @@ export default function RoomDrawer({
 
             {/* Tenants Tab */}
             {activeTab === "Tenants" && (
-              <div className="space-y-4 animate-in fade-in duration-200">
+              <div className="space-y-4 backdrop-enter">
                 <div className="flex items-center justify-between">
                   <h4 className="text-sm font-bold text-slate-900">
                     Active Tenants ({residentsList.length})
@@ -446,7 +446,7 @@ export default function RoomDrawer({
                   <button
                     disabled={!vacantBeds.length}
                     onClick={() => onOpenChooseBeds?.(room)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#2F54EB] text-white text-xs font-semibold shadow-xs hover:bg-blue-700 transition cursor-pointer"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand text-on-brand text-xs font-semibold shadow-xs brand-hover transition cursor-pointer"
                   >
                     <UserPlus className="h-3.5 w-3.5" />
                     <span>Add Tenant</span>
@@ -512,7 +512,7 @@ export default function RoomDrawer({
 
             {/* Activity Log Tab */}
             {activeTab === "Activity Log" && (
-              <div className="space-y-4 animate-in fade-in duration-200">
+              <div className="space-y-4 backdrop-enter">
                 <h4 className="text-sm font-bold text-slate-900">Room Timeline</h4>
                 <div className="space-y-3 text-sm">
                   {timeline.isPending && <p>Loading activity…</p>}
@@ -533,7 +533,7 @@ export default function RoomDrawer({
                   className="fixed inset-0 z-40"
                   onClick={() => setIsFabMenuOpen(false)}
                 />
-                <div className="absolute bottom-16 right-6 z-50 w-52 rounded-2xl bg-[#2F54EB] text-white shadow-2xl p-1.5 space-y-0.5 border border-blue-400/30 animate-in slide-in-from-bottom-2 duration-150">
+                <div className="absolute bottom-16 right-6 z-50 w-52 rounded-2xl bg-brand text-on-brand shadow-2xl p-1.5 space-y-0.5 border border-blue-400/30 panel-enter">
                   <button
                     disabled={!vacantBeds.length}
                     onClick={() => {
@@ -600,7 +600,7 @@ export default function RoomDrawer({
             <button
               onClick={() => setIsFabMenuOpen(!isFabMenuOpen)}
               className={cn(
-                "h-12 w-12 rounded-full bg-[#2F54EB] hover:bg-blue-700 text-white shadow-xl shadow-blue-500/30 flex items-center justify-center transition-all duration-200 cursor-pointer z-50",
+                "h-12 w-12 rounded-full bg-brand brand-hover text-on-brand shadow-xl shadow-blue-500/30 flex items-center justify-center transition-all duration-200 cursor-pointer z-50",
                 isFabMenuOpen ? "rotate-90 bg-blue-700" : ""
               )}
               title="Room Actions"

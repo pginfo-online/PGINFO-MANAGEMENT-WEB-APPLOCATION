@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { CalendarDays, ChevronRight, ContactRound, ReceiptText } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { usePropertyStore } from "@/lib/store";
 import { formatDate, formatINR } from "@/lib/utils";
@@ -130,17 +131,31 @@ export default function AddTenantWizard() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="mx-auto max-w-6xl">
       <PageHeading title="Add tenant" description="Enter their details, stay terms and opening balances." action={<Link href="/people/tenants" className="workspace-button">Back to tenants</Link>} />
-      <form className="workspace-form" onSubmit={submit}>
-        <fieldset className="space-y-5" disabled={create.isPending || create.isSuccess}>
-          <section className="workspace-card space-y-4 p-5">
-            <h2 className="text-lg font-semibold">Tenant details</h2>
+      <div className="tenant-onboarding">
+        <nav aria-label="Tenant form sections" className="tenant-onboarding-nav workspace-card">
+          {[
+            { id: "tenant-details", label: "Tenant details", Icon: ContactRound },
+            { id: "stay-details", label: "Stay and rent", Icon: CalendarDays },
+            { id: "payment-details", label: "Opening balances", Icon: ReceiptText },
+          ].map(({ id, label, Icon }) => (
+            <a key={id} href={`#${id}`}>
+              <span className="workspace-icon-tile"><Icon aria-hidden="true" className="size-4" /></span>
+              <span>{label}</span>
+              <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
+            </a>
+          ))}
+        </nav>
+      <form className="workspace-form min-w-0" onSubmit={submit}>
+        <fieldset className="min-w-0 space-y-5" disabled={create.isPending || create.isSuccess}>
+          <section id="tenant-details" aria-labelledby="tenant-details-heading" tabIndex={-1} className="tenant-form-section workspace-card space-y-5 p-4 sm:p-6">
+            <h2 id="tenant-details-heading" className="text-xl font-semibold tracking-tight">Tenant details</h2>
             <div className="grid gap-4 sm:grid-cols-2">
               <label>First name<input name="firstName" required autoComplete="given-name" defaultValue={defaultFirstName} /></label>
               <label>Last name<input name="lastName" autoComplete="family-name" defaultValue={defaultLastName} /></label>
-              <label>Mobile<input name="mobile" required type="tel" pattern="[6-9][0-9]{9}" maxLength={10} defaultValue={defaultMobile} /></label>
-              <label>Email (optional)<input name="email" type="email" /></label>
+              <label>Mobile<input name="mobile" required type="tel" autoComplete="tel-national" pattern="[6-9][0-9]{9}" maxLength={10} defaultValue={defaultMobile} /></label>
+              <label>Email (optional)<input name="email" type="email" autoComplete="email" /></label>
               <label>Alternate phone (optional)<input name="alternatePhone" type="tel" pattern="[6-9][0-9]{9}" maxLength={10} /></label>
               <label>Tenant type<select name="tenantType" defaultValue="PROFESSIONAL">{tenantTypes.map((type) => <option key={type} value={type}>{type.toLowerCase()}</option>)}</select></label>
               <label>Parent name (optional)<input name="parentName" /></label>
@@ -148,8 +163,8 @@ export default function AddTenantWizard() {
             </div>
             <label className="!flex items-center gap-2"><input className="max-w-4" type="checkbox" name="whatsapp" defaultChecked /> Enable WhatsApp reminders</label>
           </section>
-          <section className="workspace-card space-y-4 p-5">
-            <h2 className="text-lg font-semibold">Stay and rent</h2>
+          <section id="stay-details" aria-labelledby="stay-details-heading" tabIndex={-1} className="tenant-form-section workspace-card space-y-5 p-4 sm:p-6">
+            <h2 id="stay-details-heading" className="text-xl font-semibold tracking-tight">Stay and rent</h2>
             <AllocationFields value={allocation} change={(next) => {
               if (next.propertyId !== allocation.propertyId) setDueDay(null);
               if (next.roomId !== allocation.roomId || next.bedId !== allocation.bedId) setRent(null);
@@ -169,10 +184,10 @@ export default function AddTenantWizard() {
               <label className="sm:col-span-2">Remarks (optional)<textarea name="notes" rows={2} /></label>
             </div>
           </section>
-          <section className="workspace-card space-y-4 p-5">
-            <h2 className="text-lg font-semibold">Opening balances</h2>
+          <section id="payment-details" aria-labelledby="payment-details-heading" tabIndex={-1} className="tenant-form-section workspace-card space-y-5 p-4 sm:p-6">
+            <h2 id="payment-details-heading" className="text-xl font-semibold tracking-tight">Opening balances</h2>
             <label className="!flex items-center gap-2"><input className="max-w-4" type="checkbox" checked={includeRent} onChange={(event) => setIncludeRent(event.target.checked)} /> Create opening rent {includeRent && openingDate ? `due ${formatDate(openingDate)}` : ""}</label>
-            <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
+            <dl className="tenant-balance-summary grid grid-cols-2 gap-3 rounded-xl p-4 text-sm sm:grid-cols-3">
               <div><dt>Opening rent</dt><dd className="font-semibold">{formatINR(includeRent ? openingRent : 0)}</dd></div>
               <div><dt>Security deposit</dt><dd className="font-semibold">{formatINR(depositPaise)}</dd></div>
               <div><dt>Total charges</dt><dd className="font-semibold">{formatINR(charges)}</dd></div>
@@ -202,9 +217,10 @@ export default function AddTenantWizard() {
             </div>
           </section>
         </fieldset>
-        {(error || create.error) && <p role="alert" className="mt-4 text-sm text-rose-700">{error || create.error?.message}</p>}
-        <div className="mt-5 flex justify-end"><button className="workspace-button primary" disabled={create.isPending || create.isSuccess}>{create.isPending ? "Saving…" : "Add tenant"}</button></div>
+        {(error || create.error) && <p role="alert" className="mt-4 text-sm text-[var(--destructive)]">{error || create.error?.message}</p>}
+        <div className="tenant-form-footer"><button className="workspace-button primary" disabled={create.isPending || create.isSuccess}>{create.isPending ? "Saving…" : "Add tenant"}</button></div>
       </form>
+      </div>
     </div>
   );
 }

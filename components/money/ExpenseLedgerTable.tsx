@@ -49,7 +49,7 @@ export default function ExpenseLedgerTable() {
   const totalExpense = expenses.reduce((acc, e) => acc + (e.amount || 0), 0);
 
   return (
-    <div className="space-y-6 pb-20 animate-in fade-in duration-300">
+    <div className="space-y-6 pb-20 panel-enter">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>

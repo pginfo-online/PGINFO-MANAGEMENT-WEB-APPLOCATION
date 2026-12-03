@@ -44,7 +44,8 @@ export function PropertyOverviewSection({
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const scrollByCards = (direction: -1 | 1) => {
-    scrollRef.current?.scrollBy({ left: direction * 320, behavior: "smooth" });
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    scrollRef.current?.scrollBy({ left: direction * 320, behavior: reduceMotion ? "instant" : "smooth" });
   };
 
   const copyCode = async (code: string, name: string) => {
@@ -308,7 +309,7 @@ export function OccupancyDonutCard({
                 cy="75"
                 r={radius}
                 fill="transparent"
-                stroke="#e2e8f0"
+                stroke="var(--border)"
                 strokeWidth="16"
               />
               {totalCount > 0 &&

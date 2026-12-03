@@ -3,6 +3,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api/client";
 import { QueryError, Skeleton } from "../layout/WorkspaceUI";
@@ -13,13 +14,38 @@ const types = [
   ["FLAT", "Flat"], ["APARTMENT", "Apartment"], ["RK", "Room and kitchen"], ["OTHER", "Other"],
 ];
 
+function LocationFields({ initialState, initialCity }: { initialState?: string | null; initialCity?: string | null }) {
+  const [state, setState] = useState(initialState ?? "");
+  const stateList = useId();
+  const cityList = useId();
+  const locations = useQuery({
+    queryKey: ["property-location-suggestions"],
+    queryFn: ({ signal }) => api.properties.locations(signal),
+    staleTime: Infinity,
+  });
+  const states = Object.keys(locations.data ?? {});
+  const matchingState = states.find((value) => value.toLowerCase() === state.trim().toLowerCase());
+  const cities = matchingState ? locations.data?.[matchingState] ?? [] : Object.values(locations.data ?? {}).flat().sort();
+
+  return <>
+    <label>State or union territory
+      <input name="state" list={stateList} value={state} onChange={(event) => setState(event.target.value)} autoComplete="address-level1" required minLength={2} />
+      <datalist id={stateList}>{states.map((value) => <option key={value} value={value} />)}</datalist>
+    </label>
+    <label>City
+      <input name="city" list={cityList} defaultValue={initialCity ?? ""} autoComplete="address-level2" required minLength={2} />
+      <datalist id={cityList}>{cities.map((value) => <option key={value} value={value} />)}</datalist>
+    </label>
+  </>;
+}
+
 export default function AddPropertyModal({ editId, onClose }: { editId?: string; onClose?: () => void } = {}) {
   const { isAddPropertyOpen, setAddPropertyOpen } = useUiStore();
   const select = usePropertyStore((state) => state.setSelectedPropertyId);
   const client = useQueryClient();
   const property = useQuery({
     queryKey: ["properties", "detail", editId],
-    queryFn: () => api.properties.get(editId!),
+    queryFn: ({ signal }) => api.properties.get(editId!, signal),
     enabled: !!editId,
   });
   const initial = property.data;
@@ -72,8 +98,7 @@ export default function AddPropertyModal({ editId, onClose }: { editId?: string;
               <label>Rent due day<input name="rentDueDay" type="number" min={1} max={28} defaultValue={initial?.rentDueDay ?? 1} /></label>
               <label className="sm:col-span-2">Street address<input name="addressLine1" defaultValue={initial?.addressLine1 ?? ""} autoComplete="address-line1" required minLength={3} /></label>
               <label className="sm:col-span-2">Address line 2 (optional)<input name="addressLine2" defaultValue={initial?.addressLine2 ?? ""} autoComplete="address-line2" /></label>
-              <label>City<input name="city" defaultValue={initial?.city ?? ""} autoComplete="address-level2" required minLength={2} /></label>
-              <label>State<input name="state" defaultValue={initial?.state ?? ""} autoComplete="address-level1" required minLength={2} /></label>
+              <LocationFields initialState={initial?.state} initialCity={initial?.city} />
               <label>PIN code<input name="pincode" defaultValue={initial?.pincode ?? ""} autoComplete="postal-code" required inputMode="numeric" pattern="[1-9][0-9]{5}" maxLength={6} title="Enter a six-digit Indian PIN code" /></label>
               <label>Total floors (optional)<input name="totalFloors" defaultValue={initial?.totalFloors ?? ""} type="number" min={1} /></label>
               <label>Contact phone (optional)<input name="contactPhone" defaultValue={initial?.contactPhone ?? ""} type="tel" autoComplete="tel-national" pattern="[6-9][0-9]{9}" title="Enter a ten-digit Indian mobile number" /></label>

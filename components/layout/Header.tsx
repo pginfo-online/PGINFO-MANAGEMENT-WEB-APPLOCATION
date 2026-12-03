@@ -1,16 +1,24 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
-import { Building2, ChevronDown, LogOut, Search, Settings } from "lucide-react";
+import { Building2, Check, ChevronDown, LogOut, Monitor, Moon, Search, Settings, Sun } from "lucide-react";
 import { authActions, authStorage } from "@/lib/api/client";
 import { usePropertyStore, useUiStore } from "@/lib/store";
+import { getServerThemePreference, getThemePreference, setThemePreference, subscribeToTheme } from "@/lib/theme-preference";
+
+const themeOptions = [
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
+  { value: "system", label: "System", icon: Monitor },
+] as const;
 
 export default function Header() {
   const name = usePropertyStore((state) => state.activePropertyName);
   const { setSearchOpen, setPropertySelectorOpen } = useUiStore();
   const user = authStorage.getUser();
+  const theme = useSyncExternalStore(subscribeToTheme, getThemePreference, getServerThemePreference);
 
   useEffect(() => {
     function search(event: KeyboardEvent) {
@@ -43,6 +51,18 @@ export default function Header() {
               </Dropdown.Label>
               <Dropdown.Separator className="my-1 border-t border-slate-200" />
               <Dropdown.Item asChild><Link href="/settings"><Settings className="size-4" /> Settings</Link></Dropdown.Item>
+              <Dropdown.Separator className="my-1 border-t border-slate-200" />
+              <Dropdown.Label className="px-3 pt-1 pb-0.5 text-xs font-semibold text-slate-600">Theme</Dropdown.Label>
+              <Dropdown.RadioGroup aria-label="Theme" value={theme} onValueChange={setThemePreference}>
+                {themeOptions.map(({ value, label, icon: Icon }) => (
+                  <Dropdown.RadioItem key={value} value={value} onSelect={(event) => event.preventDefault()}>
+                    <Icon className="size-4" aria-hidden="true" />
+                    <span className="flex-1">{label}</span>
+                    <Dropdown.ItemIndicator><Check className="size-4" aria-hidden="true" /></Dropdown.ItemIndicator>
+                  </Dropdown.RadioItem>
+                ))}
+              </Dropdown.RadioGroup>
+              <Dropdown.Separator className="my-1 border-t border-slate-200" />
               <Dropdown.Item onSelect={() => void authActions.logout()}><LogOut className="size-4" /> Sign out</Dropdown.Item>
             </Dropdown.Content>
           </Dropdown.Portal>

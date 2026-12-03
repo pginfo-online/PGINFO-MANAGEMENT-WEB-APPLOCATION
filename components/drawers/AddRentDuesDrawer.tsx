@@ -177,11 +177,11 @@ export default function AddRentDuesDrawer() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex justify-end animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex justify-end backdrop-enter"
       onClick={closeDrawer}
     >
       <div
-        className="w-full max-w-md bg-white h-full shadow-2xl flex flex-col justify-between text-slate-800 animate-in slide-in-from-right duration-300"
+        className="w-full max-w-md bg-white h-full shadow-2xl flex flex-col justify-between text-slate-800 workspace-drawer"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

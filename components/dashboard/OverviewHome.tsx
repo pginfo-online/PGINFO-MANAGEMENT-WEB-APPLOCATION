@@ -79,7 +79,7 @@ export default function OverviewHome() {
         : { month: currentMonth, year: currentYear, fy: "true" as const };
 
   const overview = useQuery({
-    queryKey: ["dashboardMetrics", "overview", selectedPropertyId, periodMode],
+    queryKey: ["dashboardMetrics", "overview", selectedPropertyId, periodMode, currentMonth, currentYear],
     queryFn: ({ signal }) =>
       api.dashboard.getOverview(selectedPropertyId ?? undefined, periodQuery, signal),
   });
@@ -87,7 +87,7 @@ export default function OverviewHome() {
   const directory = useQuery({
     queryKey: ["properties", "picker", "", 1],
     queryFn: ({signal}) => api.properties.selector({page: 1, limit: 20}, signal),
-    enabled: !overview.data && !selectedPropertyId, staleTime: 60_000,
+    enabled: overview.isError && !selectedPropertyId, staleTime: 60_000,
   });
   const data = overview.data;
   const monthLabel = data
@@ -223,13 +223,13 @@ export default function OverviewHome() {
         )}
 
         {data && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 2xl:grid-cols-8 gap-3">
             {/* Detailed Dashboard CTA Card */}
             <Link
               href="/analytics"
-              className="group flex flex-col justify-between rounded-xl border border-indigo-100 bg-gradient-to-br from-indigo-50/90 via-blue-50/60 to-white p-3.5 transition hover:border-indigo-300 hover:shadow-sm"
+              className="group flex flex-col justify-between rounded-xl border border-slate-200 bg-gradient-to-br from-[var(--accent)] to-card p-3.5 transition hover:border-[var(--workspace-selected)] hover:shadow-sm"
             >
-              <TrendingUp className="h-5 w-5 text-indigo-600" />
+              <TrendingUp className="h-5 w-5 text-brand" />
               <div className="mt-4 flex items-end justify-between gap-1">
                 <span className="text-xs font-bold text-slate-800 leading-snug">
                   View
@@ -238,13 +238,13 @@ export default function OverviewHome() {
                   <br />
                   Dashboard
                 </span>
-                <ChevronRight className="h-4 w-4 text-indigo-600 transition-transform group-hover:translate-x-0.5 shrink-0" />
+                <ChevronRight className="h-4 w-4 text-brand transition-transform group-hover:translate-x-0.5 shrink-0" />
               </div>
             </Link>
 
             {[
               {
-                label: "Todays Collection",
+                label: "Today’s Collection",
                 value: formatINR(data.financial.todayCollectedPaise ?? 0, true),
                 href: "/money/collection",
                 icon: ArrowDownLeft,
@@ -269,7 +269,7 @@ export default function OverviewHome() {
                 value: formatINR(data.financial.outstandingBalancePaise, true),
                 href: "/money/dues",
                 icon: FileCheck2,
-                badge: "bg-indigo-50 text-indigo-600",
+                badge: "bg-indigo-50 text-brand",
               },
               {
                 label: "Vacant Beds",
@@ -302,10 +302,10 @@ export default function OverviewHome() {
                   <Icon className="h-4 w-4" />
                 </span>
                 <div className="mt-3">
-                  <p className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums truncate">
+                  <p className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums break-words">
                     {value}
                   </p>
-                  <p className="mt-0.5 text-[11px] font-medium text-slate-500 truncate">{label}</p>
+                  <p className="mt-0.5 text-[11px] font-medium text-slate-500">{label}</p>
                 </div>
               </Link>
             ))}
@@ -316,7 +316,7 @@ export default function OverviewHome() {
       {!data && <section aria-label="Property overview" className="workspace-card p-4">
         <div className="flex items-center justify-between"><h2 className="font-semibold">Properties</h2>
           <button className="workspace-button" onClick={() => ui.setPropertySelectorOpen(true)}>Switch property</button></div>
-        {!selectedPropertyId && directory.isPending && <Skeleton count={2} />}
+        {!selectedPropertyId && directory.isLoading && <Skeleton count={2} />}
         {!selectedPropertyId && directory.isError && <QueryError error={directory.error} retry={() => void directory.refetch()} />}
         {!selectedPropertyId && <div className="mt-3 flex flex-wrap gap-2">{directory.data?.data.map(p =>
           <button className="workspace-button" key={p.id} onClick={() => setSelectedPropertyId(p.id, p.name)}>{p.name}</button>)}</div>}
@@ -337,12 +337,12 @@ export default function OverviewHome() {
       {/* 3. Quick Actions */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-6 shadow-xs">
         <h2 className="text-base sm:text-lg font-bold text-slate-900 mb-4">Quick Actions</h2>
-        <div className="flex flex-wrap items-start gap-4 sm:gap-7">
+        <div className="dashboard-shortcuts">
           {[...quickActions, ...(showMoreActions ? extraActions : [])].map(
             ({ name, icon: Icon, href, run }) => {
               const inner = (
                 <>
-                  <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 transition group-hover:bg-indigo-100">
+                  <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] transition-colors group-hover:bg-[var(--secondary)]">
                     <Icon className="h-5 w-5" />
                   </span>
                   <span className="max-w-[5.2rem] text-center text-xs font-medium text-slate-700 leading-tight">
@@ -351,7 +351,7 @@ export default function OverviewHome() {
                 </>
               );
               return href ? (
-                <Link key={name} href={href} className="group flex flex-col items-center gap-2">
+                <Link key={name} href={href} data-revealed={extraShortcuts.some((item) => item.name === name) || extraActions.some((item) => item.name === name) ? true : undefined} className="dashboard-shortcut group flex flex-col items-center gap-2">
                   {inner}
                 </Link>
               ) : (
@@ -359,7 +359,8 @@ export default function OverviewHome() {
                   key={name}
                   type="button"
                   onClick={run}
-                  className="group flex flex-col items-center gap-2 cursor-pointer"
+                  data-revealed={extraActions.some((item) => item.name === name) || undefined}
+                  className="dashboard-shortcut group flex flex-col items-center gap-2 cursor-pointer"
                 >
                   {inner}
                 </button>
@@ -368,8 +369,9 @@ export default function OverviewHome() {
           )}
           <button
             type="button"
+            aria-expanded={showMoreActions}
             onClick={() => setShowMoreActions((prev) => !prev)}
-            className="group flex flex-col items-center gap-2 cursor-pointer"
+            className="dashboard-shortcut group flex flex-col items-center gap-2 cursor-pointer"
           >
             <span className="inline-flex h-12 w-12 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 transition group-hover:bg-slate-50">
               {showMoreActions ? <Plus className="h-4 w-4 rotate-45 transition" /> : <ChevronRight className="h-4 w-4" />}
@@ -384,11 +386,11 @@ export default function OverviewHome() {
       {/* 4. Shortcuts */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-6 shadow-xs">
         <h2 className="text-base sm:text-lg font-bold text-slate-900 mb-4">Shortcuts</h2>
-        <div className="flex flex-wrap items-start gap-4 sm:gap-7">
+        <div className="dashboard-shortcuts">
           {[...shortcuts, ...(showMoreShortcuts ? extraShortcuts : [])].map(
             ({ name, icon: Icon, href }) => (
-              <Link key={name} href={href} className="group flex flex-col items-center gap-2">
-                <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 transition group-hover:bg-indigo-100">
+              <Link key={name} href={href} data-revealed={extraShortcuts.some((item) => item.name === name) || extraActions.some((item) => item.name === name) ? true : undefined} className="dashboard-shortcut group flex flex-col items-center gap-2">
+                <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] transition-colors group-hover:bg-[var(--secondary)]">
                   <Icon className="h-5 w-5" />
                 </span>
                 <span className="max-w-[5.2rem] text-center text-xs font-medium text-slate-700 leading-tight">
@@ -399,8 +401,9 @@ export default function OverviewHome() {
           )}
           <button
             type="button"
+            aria-expanded={showMoreShortcuts}
             onClick={() => setShowMoreShortcuts((prev) => !prev)}
-            className="group flex flex-col items-center gap-2 cursor-pointer"
+            className="dashboard-shortcut group flex flex-col items-center gap-2 cursor-pointer"
           >
             <span className="inline-flex h-12 w-12 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 transition group-hover:bg-slate-50">
               {showMoreShortcuts ? <Plus className="h-4 w-4 rotate-45 transition" /> : <ChevronRight className="h-4 w-4" />}

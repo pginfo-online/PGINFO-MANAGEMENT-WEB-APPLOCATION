@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { MessageSquare, X, Zap } from "lucide-react";
+import { MessageSquare, Zap } from "lucide-react";
 import { usePropertyStore, useUiStore } from "@/lib/store";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, authStorage } from "@/lib/api/client";
@@ -9,6 +9,8 @@ import { formatINR, formatDate } from "@/lib/utils";
 import { toast } from "sonner";
 import { PageHeading, QueryError, Skeleton } from "../layout/WorkspaceUI";
 import { TenantBalances } from "./MoneyWorkspace";
+import ReminderBatchStatus from "../communications/ReminderBatchStatus";
+import { useReminderBatch } from "../communications/useReminderBatch";
 
 export default function DuesLedgerTable() {
   const propertyId = usePropertyStore((state) => state.selectedPropertyId) ?? undefined;
@@ -17,36 +19,21 @@ export default function DuesLedgerTable() {
   const canRemind = ["OWNER", "ADMIN", "MANAGER"].includes(authStorage.getUser()?.activeOrganizationRole ?? "");
   const [view, setView] = useState<"balances" | "billing">("balances");
   const [status, setStatus] = useState("");
-  const [batch, setBatch] = useState<{ requestId: string; propertyId?: string }>();
+  const tracker = useReminderBatch();
   const [pagination, setPagination] = useState({ scope: "", page: 1 });
   const scope = JSON.stringify([propertyId, status]);
   const page = pagination.scope === scope ? pagination.page : 1;
   const { data: duesData, isLoading, error, refetch } = useQuery({
     queryKey: ["billing", propertyId, status, page],
-    queryFn: () => api.billing.list({ propertyId, page, status, limit: 25 }),
+    queryFn: ({ signal }) => api.billing.list({ propertyId, page, status, limit: 25 }, signal),
     enabled: view === "billing",
   });
   const dues = duesData?.data ?? [];
-  const submit = useMutation({
-    mutationFn: (input: NonNullable<typeof batch>) => api.announcements.queueRentReminders({ ...input, channel: "WHATSAPP" }),
-  });
-  const batchStatus = useQuery({
-    queryKey: ["reminder-batch", batch?.requestId],
-    queryFn: ({ signal }) => api.announcements.reminderBatch(batch!.requestId, signal),
-    enabled: Boolean(batch && submit.isSuccess),
-    refetchInterval: (query) => {
-      const state = query.state.data?.state;
-      return state === "completed" || state === "failed" ? false : 2500;
-    },
-  });
-  const result = batchStatus.data?.result;
-  const terminal = batchStatus.data?.state === "completed" || batchStatus.data?.state === "failed";
-  const handleBulkReminder = () => {
-    if (!confirm("Send a WhatsApp rent reminder to every eligible tenant in the current property scope?")) return;
-    const input = { requestId: crypto.randomUUID(), propertyId };
-    setBatch(input);
-    submit.mutate(input);
-  };
+  function handleBulkReminder() {
+    if (confirm("Send a WhatsApp rent reminder to every eligible tenant in the current property scope?")) {
+      tracker.start({ propertyId });
+    }
+  }
 
   const waive = useMutation({
     mutationFn: (dueId: string) => api.billing.cancel(dueId, "Manager waiver"),
@@ -61,21 +48,10 @@ export default function DuesLedgerTable() {
 
   return (
     <div className="space-y-4 pb-12">
-      <PageHeading title="Dues" description="Review tenant balances and billing records." action={canRemind ? <button className="workspace-button primary" onClick={handleBulkReminder} disabled={Boolean(batch && !terminal)}>
+      <PageHeading title="Dues" description="Review tenant balances and billing records." action={canRemind ? <button className="workspace-button primary" onClick={handleBulkReminder} disabled={tracker.active && !tracker.terminal}>
         <MessageSquare className="size-4" /> Bulk WhatsApp reminder
       </button> : undefined} />
-      {batch && <div className="workspace-card flex flex-wrap items-center justify-between gap-3 p-4 text-sm" role="status">
-        <div>
-          {submit.isPending && "Queuing reminders…"}
-          {submit.error && submit.error.message}
-          {submit.isSuccess && !terminal && (batchStatus.error?.message ?? "Reminders are being processed.")}
-          {result && `${result.whatsapp.accepted} accepted · ${result.whatsapp.failed} failed · ${result.whatsapp.skipped} skipped`}
-          {result?.whatsappError && <p className="mt-1 text-rose-700">{result.whatsappError}</p>}
-          {batchStatus.data?.state === "failed" && "The batch stopped before a delivery summary was available. Check WhatsApp history before resending."}
-        </div>
-        {submit.error && <button className="workspace-button" onClick={() => submit.mutate(batch)}>Retry submission</button>}
-        {terminal && <button className="workspace-icon" aria-label="Dismiss batch status" onClick={() => setBatch(undefined)}><X className="size-4" /></button>}
-      </div>}
+      <ReminderBatchStatus tracker={tracker} />
       <div className="workspace-tabs">
         <button className="workspace-button" aria-pressed={view === "balances"} onClick={() => setView("balances")}>Tenant balances</button>
         <button className="workspace-button" aria-pressed={view === "billing"} onClick={() => setView("billing")}>Billing records</button>

@@ -314,7 +314,7 @@ export default function RoomsInventoryTable() {
   if (roomsError) return <QueryError error={roomsError} retry={() => void refetch()} />;
 
   return (
-    <div className="space-y-5 pb-24 animate-in fade-in duration-300">
+    <div className="space-y-5 pb-24 panel-enter">
       {/* 1. Header Bar matching ref-1 */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         {/* Title & Collapsible Rooms Overview toggle */}
@@ -345,7 +345,7 @@ export default function RoomsInventoryTable() {
               placeholder="Search room..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-2xl bg-white border border-slate-200 pl-9 pr-14 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#2F54EB] shadow-xs"
+              className="w-full rounded-2xl bg-white border border-slate-200 pl-9 pr-14 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-brand shadow-xs"
             />
             <div className="absolute right-2.5 top-2 flex items-center gap-1 text-[10px] font-semibold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded-md pointer-events-none border border-slate-200">
               <span>⌘</span>
@@ -359,7 +359,7 @@ export default function RoomsInventoryTable() {
           {/* Timeline Button */}
           <Link
             href="/property/bed-availability"
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-[#2F54EB] hover:bg-blue-700 text-white text-xs font-semibold shadow-md shadow-blue-500/20 transition cursor-pointer shrink-0"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-brand brand-hover text-on-brand text-xs font-semibold shadow-md shadow-blue-500/20 transition cursor-pointer shrink-0"
           >
             <span>Bed availability</span>
           </Link>
@@ -392,7 +392,7 @@ export default function RoomsInventoryTable() {
             className={cn(
               "p-4 min-w-[120px] rounded-2xl border transition text-left cursor-pointer select-none shrink-0 flex flex-col justify-between",
               kpiFilter === null
-                ? "bg-blue-50/80 border-[#2F54EB] ring-1 ring-[#2F54EB]"
+                ? "bg-blue-50/80 border-brand ring-1 ring-brand"
                 : "bg-white border-slate-200/80 hover:border-slate-300 shadow-xs"
             )}
           >
@@ -400,7 +400,7 @@ export default function RoomsInventoryTable() {
               <div
                 className={cn(
                   "w-9 h-5 rounded-full p-0.5 transition flex items-center",
-                  kpiFilter === null ? "bg-[#2F54EB] justify-end" : "bg-slate-300 justify-start"
+                  kpiFilter === null ? "bg-brand justify-end" : "bg-slate-300 justify-start"
                 )}
               >
                 <div className="h-4 w-4 rounded-full bg-white shadow-xs" />
@@ -423,7 +423,7 @@ export default function RoomsInventoryTable() {
                 className={cn(
                   "p-4 min-w-[140px] rounded-2xl border transition text-left cursor-pointer select-none shrink-0 flex flex-col justify-between",
                   isSelected
-                    ? "bg-blue-50/80 border-[#2F54EB] ring-1 ring-[#2F54EB]"
+                    ? "bg-blue-50/80 border-brand ring-1 ring-brand"
                     : "bg-white border-slate-200/80 hover:border-slate-300 shadow-xs hover:shadow-sm"
                 )}
               >
@@ -548,7 +548,7 @@ export default function RoomsInventoryTable() {
           className={cn(
             "px-4 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer shrink-0 shadow-2xs",
             floorFilter === "ALL"
-              ? "bg-[#2F54EB] text-white shadow-sm shadow-blue-500/25"
+              ? "bg-brand text-on-brand shadow-sm shadow-blue-500/25"
               : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
           )}
         >
@@ -566,7 +566,7 @@ export default function RoomsInventoryTable() {
               className={cn(
                 "px-4 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer shrink-0 shadow-2xs",
                 isSelected
-                  ? "bg-[#2F54EB] text-white shadow-sm shadow-blue-500/25 font-bold"
+                  ? "bg-brand text-on-brand shadow-sm shadow-blue-500/25 font-bold"
                   : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
               )}
             >
@@ -581,7 +581,7 @@ export default function RoomsInventoryTable() {
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-100 bg-[#F8FAFC] text-[11px] font-bold text-slate-500 uppercase tracking-wider select-none">
+              <tr className="border-b border-slate-100 bg-slate-50 text-[11px] font-bold text-slate-500 uppercase tracking-wider select-none">
                 <th
                   onClick={() => handleSort("roomNumber")}
                   className="py-3.5 px-6 cursor-pointer hover:text-slate-800 transition"
@@ -634,10 +634,10 @@ export default function RoomsInventoryTable() {
                 groupedRooms.map((group) => (
                   <React.Fragment key={group.label}>
                     {/* Floor / Section Label Row matching ref-1 */}
-                    <tr className="bg-[#FAFBFD] border-y border-slate-100/80">
+                    <tr className="bg-slate-50 border-y border-slate-100/80">
                       <td
                         colSpan={5}
-                        className="py-2.5 px-6 text-xs font-bold text-[#2F54EB] tracking-wide"
+                        className="py-2.5 px-6 text-xs font-bold text-brand tracking-wide"
                       >
                         {group.label}
                       </td>
@@ -768,7 +768,7 @@ export default function RoomsInventoryTable() {
                                   setIsChooseBedsOpen(true);
                                 }}
                                 disabled={!room.beds?.some((bed: any) => availableBed(room, bed))} title="Add Tenant to Empty Bed"
-                                className="h-9 w-9 rounded-xl disabled:opacity-40 disabled:cursor-not-allowed bg-[#2F54EB] hover:bg-blue-700 text-white flex items-center justify-center shadow-sm shadow-blue-500/25 transition cursor-pointer active:scale-95"
+                                className="h-9 w-9 rounded-xl disabled:opacity-40 disabled:cursor-not-allowed bg-brand brand-hover text-on-brand flex items-center justify-center shadow-sm shadow-blue-500/25 transition cursor-pointer active:scale-95"
                               >
                                 <UserPlus className="h-4 w-4" />
                               </button>

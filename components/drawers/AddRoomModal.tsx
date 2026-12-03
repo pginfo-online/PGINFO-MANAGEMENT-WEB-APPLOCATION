@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useRef, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
 import {
   X,
   ArrowLeft,
@@ -13,10 +14,12 @@ import {
   Sliders,
 } from "lucide-react";
 import { useUiStore, usePropertyStore } from "@/lib/store";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api/client";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+
+const createRoomKey = ["rooms", "create"] as const;
 
 const FACILITY_OPTIONS = [
   "Attached Bathroom",
@@ -34,11 +37,38 @@ const FACILITY_OPTIONS = [
 
 export default function AddRoomModal() {
   const { isAddRoomOpen, setAddRoomOpen } = useUiStore();
-  const { selectedPropertyId, activePropertyName } = usePropertyStore();
+  const trigger = useRef<HTMLElement | null>(null);
+  const isSaving = useIsMutating({ mutationKey: createRoomKey }) > 0;
+
+  return (
+    <Dialog.Root open={isAddRoomOpen} onOpenChange={(open) => { if (open || !isSaving) setAddRoomOpen(open); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="workspace-overlay" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          className="workspace-drawer fixed inset-y-0 right-0 z-[66] flex w-full max-w-lg flex-col border-l border-slate-200 bg-white shadow-2xl"
+          onOpenAutoFocus={() => {
+            trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          }}
+          onCloseAutoFocus={(event) => {
+            if (!trigger.current?.isConnected) return;
+            event.preventDefault();
+            trigger.current.focus();
+          }}
+        >
+          <AddRoomForm closeDrawer={() => setAddRoomOpen(false)} />
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function AddRoomForm({ closeDrawer }: { closeDrawer: () => void }) {
+  const { selectedPropertyId } = usePropertyStore();
   const queryClient = useQueryClient();
 
   // Form state matching Image 2
-  const [propertyId, setPropertyId] = useState("");
+  const [chosenPropertyId, setPropertyId] = useState("");
   const [roomName, setRoomName] = useState("");
   const [unitType, setUnitType] = useState("Room");
   const [floor, setFloor] = useState("Ground Floor");
@@ -60,19 +90,17 @@ export default function AddRoomModal() {
   ]);
 
   // Load properties
-  const { data: propertiesData } = useQuery({
+  const { data: propertiesData, isPending: loadingProperties } = useQuery({
     queryKey: ["properties"],
     queryFn: () => api.properties.list(),
-    enabled: isAddRoomOpen,
   });
 
   const properties = propertiesData?.data || [];
 
-  useEffect(() => {
-    if (!propertyId && properties.length > 0) {
-      setPropertyId(selectedPropertyId || properties[0].id);
-    }
-  }, [properties, selectedPropertyId, propertyId]);
+  const propertyId = chosenPropertyId
+    || properties.find((property) => property.id === selectedPropertyId)?.id
+    || properties[0]?.id
+    || "";
 
   const activeProperty =
     properties.find((p) => p.id === propertyId) ||
@@ -108,13 +136,14 @@ export default function AddRoomModal() {
 
   // Create room mutation
   const addRoomMutation = useMutation({
+    mutationKey: createRoomKey,
     mutationFn: async () => {
       const rentInPaise = Math.round(parseFloat(amountPerBed || "0") * 100);
-      const bedNames = bedList.map((b) => b.name);
+      const bedNames = bedList.map((bed) => bed.name.trim());
       const bedRents: Record<string, number> = {};
       bedList.forEach((b) => {
         if (b.rentOverride && !isNaN(parseFloat(b.rentOverride))) {
-          bedRents[b.name] = Math.round(parseFloat(b.rentOverride) * 100);
+          bedRents[b.name.trim()] = Math.round(parseFloat(b.rentOverride) * 100);
         }
       });
 
@@ -148,57 +177,52 @@ export default function AddRoomModal() {
       queryClient.invalidateQueries({ queryKey: ["inventoryStats"] });
       closeDrawer();
     },
-    onError: (err: any) => {
-      toast.error(err.message || "Failed to create room");
+    onError: (error: Error) => {
+      toast.error(error.message || "Failed to create room");
     },
   });
 
-  const closeDrawer = () => {
-    setAddRoomOpen(false);
-    setRoomName("");
-    setRemarks("");
-  };
-
-  if (!isAddRoomOpen) return null;
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (addRoomMutation.isPending) return;
+    if (!propertyId) {
+      toast.error("Select a property first");
+      return;
+    }
     if (!roomName.trim()) {
       toast.error("Please enter a room name / number");
+      return;
+    }
+    const bedNames = bedList.map((bed) => bed.name.trim().toLowerCase());
+    if (bedNames.some((name) => !name) || new Set(bedNames).size !== bedNames.length) {
+      toast.error("Enter a different name for each bed");
       return;
     }
     addRoomMutation.mutate();
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden">
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/40 backdrop-blur-xs transition-opacity animate-in fade-in duration-300"
-        onClick={closeDrawer}
-      />
-
-      {/* Right-Side Slide-Over Drawer matching Image 2 */}
-      <div className="fixed inset-y-0 right-0 z-50 flex max-w-full">
-        <div className="w-screen max-w-lg bg-white shadow-2xl border-l border-slate-200 flex flex-col justify-between animate-in slide-in-from-right duration-300">
-          {/* Header matching Image 2: "← Room Details" */}
+    <>
           <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-white shrink-0">
             <div className="flex items-center gap-3">
               <button
                 type="button"
+                disabled={addRoomMutation.isPending}
                 onClick={closeDrawer}
                 className="p-1 rounded-xl text-slate-700 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
                 title="Back"
               >
                 <ArrowLeft className="h-5 w-5" />
               </button>
-              <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-                Room Details
-              </h2>
+              <Dialog.Title className="text-xl font-bold text-slate-900 tracking-tight">
+                Add room
+              </Dialog.Title>
             </div>
             <button
               type="button"
+              disabled={addRoomMutation.isPending}
               onClick={closeDrawer}
+              aria-label="Close add room"
               className="p-1.5 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition cursor-pointer"
             >
               <X className="h-5 w-5" />
@@ -212,15 +236,16 @@ export default function AddRoomModal() {
           >
             {/* 1. Property * */}
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              <label htmlFor="add-room-property" className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Property <span className="text-rose-500">*</span>
               </label>
               {properties.length > 1 ? (
                 <div className="relative">
                   <select
+                    id="add-room-property"
                     value={propertyId}
                     onChange={(e) => setPropertyId(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 p-3 text-sm font-semibold text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-[#2F54EB] appearance-none"
+                    className="w-full rounded-xl border border-slate-200 p-3 text-sm font-semibold text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-brand appearance-none"
                   >
                     {properties.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -233,7 +258,8 @@ export default function AddRoomModal() {
               ) : (
                 <input
                   type="text"
-                  value={activeProperty?.name || activePropertyName || "Vanalilka"}
+                  id="add-room-property"
+                  value={activeProperty?.name ?? (loadingProperties ? "Loading properties…" : "No property available")}
                   readOnly
                   className="w-full rounded-xl border border-slate-200 p-3 text-sm font-semibold text-slate-800 bg-slate-50/60 cursor-default"
                 />
@@ -242,30 +268,32 @@ export default function AddRoomModal() {
 
             {/* 2. Room Name * */}
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              <label htmlFor="add-room-name" className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Room Name <span className="text-rose-500">*</span>
               </label>
               <input
                 type="text"
-                value={roomName}
+                id="add-room-name"
+                    value={roomName}
                 onChange={(e) => setRoomName(e.target.value)}
                 placeholder="Ex. Room 001"
                 required
-                className="w-full rounded-xl border border-slate-200 p-3 text-sm font-bold text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-[#2F54EB]"
+                className="w-full rounded-xl border border-slate-200 p-3 text-sm font-bold text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-brand"
               />
             </div>
 
             {/* 3. Row: Unit Type * & Select Floor * */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                <label htmlFor="add-room-type" className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Unit Type <span className="text-rose-500">*</span>
                 </label>
                 <div className="relative">
                   <select
+                    id="add-room-type"
                     value={unitType}
                     onChange={(e) => setUnitType(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 p-3 text-xs font-medium text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-[#2F54EB] appearance-none"
+                    className="w-full rounded-xl border border-slate-200 p-3 text-xs font-medium text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-brand appearance-none"
                   >
                     <option value="Room">Room</option>
                     <option value="Flat | 1RK">Flat | 1RK</option>
@@ -278,14 +306,15 @@ export default function AddRoomModal() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                <label htmlFor="add-room-floor" className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Select Floor <span className="text-rose-500">*</span>
                 </label>
                 <div className="relative">
                   <select
+                    id="add-room-floor"
                     value={floor}
                     onChange={(e) => setFloor(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 p-3 text-xs font-medium text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-[#2F54EB] appearance-none"
+                    className="w-full rounded-xl border border-slate-200 p-3 text-xs font-medium text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-brand appearance-none"
                   >
                     <option value="Ground Floor">Ground Floor</option>
                     <option value="1st Floor">1st Floor</option>
@@ -300,16 +329,17 @@ export default function AddRoomModal() {
             </div>
 
             {/* 4. Row: Sharing Type * & Amount Per Bed */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                <label htmlFor="add-room-sharing" className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Sharing Type <span className="text-rose-500">*</span>
                 </label>
                 <div className="relative">
                   <select
+                    id="add-room-sharing"
                     value={sharingType}
                     onChange={(e) => handleSharingChange(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 p-3 text-xs font-medium text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-[#2F54EB] appearance-none"
+                    className="w-full rounded-xl border border-slate-200 p-3 text-xs font-medium text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-brand appearance-none"
                   >
                     <option value="SINGLE">Single (1 Bed)</option>
                     <option value="DOUBLE">2-Sharing (Double)</option>
@@ -323,16 +353,19 @@ export default function AddRoomModal() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                <label htmlFor="add-room-rent" className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Amount Per Bed
                 </label>
                 <input
                   type="number"
-                  value={amountPerBed}
+                  id="add-room-rent"
+                    value={amountPerBed}
                   onChange={(e) => setAmountPerBed(e.target.value)}
-                  placeholder="0"
+                  min=".01"
+                  step=".01"
+                  inputMode="decimal"
                   required
-                  className="w-full rounded-xl border border-slate-200 p-3 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2F54EB]"
+                  className="w-full rounded-xl border border-slate-200 p-3 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand"
                 />
               </div>
             </div>
@@ -341,27 +374,29 @@ export default function AddRoomModal() {
             <div className="p-3 bg-slate-50/80 rounded-2xl border border-slate-200/80 space-y-2">
               <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700">
                 <span>Bed Inventory Generated:</span>
-                <span className="text-[#2F54EB] font-bold">
+                <span className="text-brand font-bold">
                   {bedList.length} Beds
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-2">
                 {bedList.map((bed, idx) => (
                   <div
                     key={idx}
                     className="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-2xs"
                   >
                     <div className="flex items-center gap-1.5">
-                      <Bed className="h-3.5 w-3.5 text-[#2F54EB]" />
+                      <Bed className="h-3.5 w-3.5 text-brand" />
                       <input
                         type="text"
+                        aria-label={`Bed ${idx + 1} name`}
+                        required
                         value={bed.name}
                         onChange={(e) => {
                           const updated = [...bedList];
                           updated[idx].name = e.target.value;
                           setBedList(updated);
                         }}
-                        className="w-16 font-bold text-slate-800 text-xs focus:outline-none"
+                        className="w-20 px-2 font-bold text-slate-800 text-xs focus:outline-none"
                       />
                     </div>
                     <span className="text-[11px] text-slate-400 font-medium">
@@ -374,24 +409,24 @@ export default function AddRoomModal() {
 
             {/* 5. Room Remarks */}
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              <label htmlFor="add-room-remarks" className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Room Remarks
               </label>
               <input
                 type="text"
-                value={remarks}
+                id="add-room-remarks"
+                    value={remarks}
                 onChange={(e) => setRemarks(e.target.value)}
                 placeholder="Remarks"
-                className="w-full rounded-xl border border-slate-200 p-3 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2F54EB]"
+                className="w-full rounded-xl border border-slate-200 p-3 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand"
               />
             </div>
 
             {/* 6. Is this room available to rent * */}
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-2">
-                Is this room available to rent <span className="text-rose-500">*</span>
-              </label>
-              <div className="flex items-center gap-6">
+              <fieldset>
+                <legend className="mb-2 text-xs font-semibold text-slate-700">Available to rent</legend>
+                <div className="flex flex-wrap items-center gap-6">
                 <label className="flex items-center gap-2 cursor-pointer select-none">
                   <input
                     type="radio"
@@ -399,7 +434,7 @@ export default function AddRoomModal() {
                     value="yes"
                     checked={isAvailableToRent === "yes"}
                     onChange={() => setIsAvailableToRent("yes")}
-                    className="h-4 w-4 text-[#2F54EB] focus:ring-[#2F54EB]"
+                    className="h-4 w-4 text-brand focus:ring-brand"
                   />
                   <span className="text-xs font-semibold text-slate-800">Yes</span>
                 </label>
@@ -410,19 +445,22 @@ export default function AddRoomModal() {
                     value="no"
                     checked={isAvailableToRent === "no"}
                     onChange={() => setIsAvailableToRent("no")}
-                    className="h-4 w-4 text-[#2F54EB] focus:ring-[#2F54EB]"
+                    className="h-4 w-4 text-brand focus:ring-brand"
                   />
                   <span className="text-xs font-semibold text-slate-800">No</span>
                 </label>
-              </div>
+                </div>
+              </fieldset>
             </div>
 
             {/* 7. Room Facilities matching Image 2 */}
             <div className="space-y-2 pt-1">
               <button
                 type="button"
+                aria-expanded={isFacilitiesOpen}
+                aria-controls={isFacilitiesOpen ? "add-room-facilities" : undefined}
                 onClick={() => setIsFacilitiesOpen(!isFacilitiesOpen)}
-                className="text-xs font-bold text-[#2F54EB] hover:text-blue-700 transition cursor-pointer flex items-center gap-1.5"
+                className="text-xs font-bold text-brand hover:text-blue-700 transition cursor-pointer flex items-center gap-1.5"
               >
                 <span>Room Facilities</span>
                 <ChevronDown
@@ -434,18 +472,19 @@ export default function AddRoomModal() {
               </button>
 
               {isFacilitiesOpen && (
-                <div className="flex flex-wrap gap-2 pt-1">
+                <div id="add-room-facilities" className="panel-enter flex flex-wrap gap-2 pt-1">
                   {FACILITY_OPTIONS.map((facility) => {
                     const isSelected = selectedFacilities.includes(facility);
                     return (
                       <button
                         key={facility}
                         type="button"
+                        aria-pressed={isSelected}
                         onClick={() => toggleFacility(facility)}
                         className={cn(
                           "px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer select-none",
                           isSelected
-                            ? "bg-blue-50 text-[#2F54EB] border-blue-300 shadow-2xs font-bold"
+                            ? "bg-blue-50 text-brand border-blue-300 shadow-2xs font-bold"
                             : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
                         )}
                       >
@@ -462,8 +501,8 @@ export default function AddRoomModal() {
             <div className="pt-4">
               <button
                 type="submit"
-                disabled={addRoomMutation.isPending}
-                className="w-full py-3.5 rounded-2xl bg-[#2F54EB] hover:bg-blue-700 text-white font-bold text-sm shadow-md shadow-blue-500/25 active:scale-[0.99] transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+                disabled={addRoomMutation.isPending || !propertyId}
+                className="w-full py-3.5 rounded-2xl bg-brand brand-hover text-on-brand font-bold text-sm shadow-md shadow-blue-500/25 active:scale-[0.99] transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
               >
                 {addRoomMutation.isPending && (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -472,8 +511,6 @@ export default function AddRoomModal() {
               </button>
             </div>
           </form>
-        </div>
-      </div>
-    </div>
+    </>
   );
 }

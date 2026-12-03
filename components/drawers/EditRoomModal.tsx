@@ -118,12 +118,12 @@ export default function EditRoomModal() {
     <Dialog.Root open onOpenChange={(open) => {if (!open) closeDrawer();}}><Dialog.Portal>
       {/* Backdrop */}
       <Dialog.Overlay
-        className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs transition-opacity animate-in fade-in duration-300"
+        className="workspace-overlay"
       />
 
       {/* Right-Side Slide-Over Drawer matching Image 2 */}
-      <Dialog.Content aria-describedby={undefined} className="fixed inset-y-0 right-0 z-50 flex max-w-full">
-        <div className="w-screen max-w-lg bg-white shadow-2xl border-l border-slate-200 flex flex-col justify-between animate-in slide-in-from-right duration-300">
+      <Dialog.Content aria-describedby={undefined} className="workspace-drawer fixed inset-y-0 right-0 z-[66] flex max-w-full">
+        <div className="w-screen max-w-lg bg-white shadow-2xl border-l border-slate-200 flex flex-col justify-between">
           {/* Header */}
           <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-white shrink-0">
             <div className="flex items-center gap-3">
@@ -177,7 +177,7 @@ export default function EditRoomModal() {
                 onChange={(e) => setRoomName(e.target.value)}
                 placeholder="Ex. Room 001"
                 required
-                className="w-full rounded-xl border border-slate-200 p-3 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2F54EB]"
+                className="w-full rounded-xl border border-slate-200 p-3 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand"
               />
             </div>
 
@@ -191,7 +191,7 @@ export default function EditRoomModal() {
                   <select
                     value={unitType}
                     onChange={(e) => setUnitType(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 p-3 text-xs font-medium text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-[#2F54EB] appearance-none"
+                    className="w-full rounded-xl border border-slate-200 p-3 text-xs font-medium text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-brand appearance-none"
                   >
                     {!["Room", "Flat | 1RK", "Flat | 1BHK", "Studio Apartment", "Villa Suite"].includes(unitType) && <option value={unitType}>{unitType}</option>}
                     <option value="Room">Room</option>
@@ -212,7 +212,7 @@ export default function EditRoomModal() {
                   <select
                     value={floor}
                     onChange={(e) => setFloor(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 p-3 text-xs font-medium text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-[#2F54EB] appearance-none"
+                    className="w-full rounded-xl border border-slate-200 p-3 text-xs font-medium text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-brand appearance-none"
                   >
                     {!["Ground Floor", "1st Floor", "2nd Floor", "3rd Floor", "4th Floor", "Basement"].includes(floor) && <option value={floor}>{floor}</option>}
                     <option value="Ground Floor">Ground Floor</option>
@@ -237,7 +237,7 @@ export default function EditRoomModal() {
                   <select
                     value={sharingType}
                     onChange={(e) => setSharingType(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 p-3 text-xs font-medium text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-[#2F54EB] appearance-none"
+                    className="w-full rounded-xl border border-slate-200 p-3 text-xs font-medium text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-brand appearance-none"
                   >
                     {!["SINGLE", "DOUBLE", "TRIPLE", "FOUR_SHARING", "FIVE_SHARING", "SIX_SHARING"].includes(sharingType) && <option value={sharingType}>{sharingType}</option>}
                     <option value="SINGLE">Single (1 Bed)</option>
@@ -261,7 +261,7 @@ export default function EditRoomModal() {
                   onChange={(e) => setAmountPerBed(e.target.value)}
                   placeholder="0"
                   required
-                  className="w-full rounded-xl border border-slate-200 p-3 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2F54EB]"
+                  className="w-full rounded-xl border border-slate-200 p-3 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand"
                 />
               </div>
             </div>
@@ -276,7 +276,7 @@ export default function EditRoomModal() {
                 value={remarks}
                 onChange={(e) => setRemarks(e.target.value)}
                 placeholder="Remarks"
-                className="w-full rounded-xl border border-slate-200 p-3 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2F54EB]"
+                className="w-full rounded-xl border border-slate-200 p-3 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand"
               />
             </div>
 
@@ -293,7 +293,7 @@ export default function EditRoomModal() {
                     value="yes"
                     checked={isAvailableToRent === "yes"}
                     onChange={() => setIsAvailableToRent("yes")}
-                    className="h-4 w-4 text-[#2F54EB] focus:ring-[#2F54EB]"
+                    className="h-4 w-4 text-brand focus:ring-brand"
                   />
                   <span className="text-xs font-semibold text-slate-800">Yes</span>
                 </label>
@@ -304,7 +304,7 @@ export default function EditRoomModal() {
                     value="no"
                     checked={isAvailableToRent === "no"}
                     onChange={() => setIsAvailableToRent("no")}
-                    className="h-4 w-4 text-[#2F54EB] focus:ring-[#2F54EB]"
+                    className="h-4 w-4 text-brand focus:ring-brand"
                   />
                   <span className="text-xs font-semibold text-slate-800">No</span>
                 </label>
@@ -316,7 +316,7 @@ export default function EditRoomModal() {
               <button
                 type="button"
                 onClick={() => setIsFacilitiesOpen(!isFacilitiesOpen)}
-                className="text-xs font-bold text-[#2F54EB] hover:text-blue-700 transition cursor-pointer flex items-center gap-1.5"
+                className="text-xs font-bold text-brand hover:text-blue-700 transition cursor-pointer flex items-center gap-1.5"
               >
                 <span>Room Facilities</span>
                 <ChevronDown
@@ -339,7 +339,7 @@ export default function EditRoomModal() {
                         className={cn(
                           "px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer select-none",
                           isSelected
-                            ? "bg-blue-50 text-[#2F54EB] border-blue-300 shadow-2xs font-bold"
+                            ? "bg-blue-50 text-brand border-blue-300 shadow-2xs font-bold"
                             : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
                         )}
                       >
@@ -357,7 +357,7 @@ export default function EditRoomModal() {
               <button
                 type="submit"
                 disabled={updateRoomMutation.isPending}
-                className="w-full py-3.5 rounded-2xl bg-[#2F54EB] hover:bg-blue-700 text-white font-bold text-sm shadow-md shadow-blue-500/25 active:scale-[0.99] transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+                className="w-full py-3.5 rounded-2xl bg-brand brand-hover text-on-brand font-bold text-sm shadow-md shadow-blue-500/25 active:scale-[0.99] transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
               >
                 {updateRoomMutation.isPending && (
                   <Loader2 className="h-4 w-4 animate-spin" />

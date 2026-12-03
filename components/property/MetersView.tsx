@@ -51,7 +51,7 @@ export default function MetersView() {
   if (meterQuery.error) return <QueryError error={meterQuery.error} retry={() => void meterQuery.refetch()} />;
 
   return (
-    <div className="space-y-6 pb-20 animate-in fade-in duration-300">
+    <div className="space-y-6 pb-20 panel-enter">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
@@ -134,7 +134,7 @@ export default function MetersView() {
       {/* Record Reading Modal */}
       {isAddReadingOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 backdrop-enter"
           onClick={() => setIsAddReadingOpen(false)}
         >
           <div
