@@ -1,0 +1,171 @@
+/* PgInfo Landing Page Visual System — built on the existing PgInfo plum & cream tokens */
+
+.lp-root {
+  color-scheme: light;
+  --card: #ffffff;
+  --background: #f8f4f8;
+  --foreground: #291d2c;
+  --secondary: #f2eaf2;
+  --muted-foreground: #685565;
+  --border: #e2d6e2;
+  --lp-plum-deep: #362337;
+  --lp-plum-dark: #4a2d4b;
+  --lp-plum: #703d70;
+  --lp-plum-bright: #793f73;
+  --lp-plum-glow: #9b5594;
+  --lp-ink: #1d1220;
+  --lp-ink-soft: #291d2c;
+  --lp-cream: #f8f4f8;
+  --lp-cream-card: #fcf9fc;
+  --lp-lavender: #ecddec;
+  --lp-lavender-mist: #f2eaf2;
+  --lp-aqua: #e2eeed;
+  --lp-gold: #f59e0b;
+  --lp-gold-bright: #fbbf24;
+  --lp-gold-deep: #d97706;
+  --lp-rose: #a52548;
+  color: var(--lp-ink-soft);
+  background-color: var(--lp-cream);
+  overflow-x: clip;
+}
+
+.lp-root .bg-white {
+  background-color: #ffffff;
+}
+
+.lp-root .hover\:bg-white:hover {
+  background-color: #ffffff;
+}
+
+.lp-font-display {
+  font-family: var(--font-display), var(--font-sans), system-ui, sans-serif;
+}
+
+.lp-font-deva {
+  font-family: var(--font-deva), var(--font-sans), sans-serif;
+}
+
+/* Signature Section Surfaces */
+.lp-surface-plum {
+  background:
+    radial-gradient(circle at 18% 15%, rgba(155, 85, 148, 0.34), transparent 46%),
+    radial-gradient(circle at 86% 78%, rgba(245, 158, 11, 0.14), transparent 42%),
+    linear-gradient(132deg, #362337 0%, #4a2d4b 44%, #703d70 78%, #793f73 100%);
+  color: #fcf9fc;
+}
+
+.lp-surface-ink {
+  background:
+    radial-gradient(circle at 80% 18%, rgba(121, 63, 115, 0.24), transparent 44%),
+    radial-gradient(circle at 12% 85%, rgba(74, 45, 75, 0.32), transparent 45%),
+    linear-gradient(160deg, #170e19 0%, #241728 52%, #2f1d33 100%);
+  color: #fcf9fc;
+}
+
+.lp-surface-cream {
+  background:
+    radial-gradient(circle at 10% 12%, rgba(236, 221, 236, 0.5), transparent 36%),
+    radial-gradient(circle at 90% 80%, rgba(226, 238, 237, 0.55), transparent 38%),
+    linear-gradient(180deg, #fcf9fc 0%, #f8f4f8 55%, #f3ebf3 100%);
+  color: #291d2c;
+}
+
+.lp-surface-gold {
+  background:
+    radial-gradient(circle at 20% 20%, rgba(255, 255, 255, 0.28), transparent 44%),
+    radial-gradient(circle at 82% 85%, rgba(112, 61, 112, 0.14), transparent 42%),
+    linear-gradient(135deg, #f59e0b 0%, #fbbf24 52%, #f59e0b 100%);
+  color: #291d2c;
+}
+
+.lp-surface-lavender {
+  background:
+    radial-gradient(circle at 85% 15%, rgba(112, 61, 112, 0.12), transparent 40%),
+    linear-gradient(180deg, #f2eaf2 0%, #ead8ec 100%);
+  color: #291d2c;
+}
+
+/* Tactile blockprint watermark background inspired by PG Master */
+.lp-blockprint {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160' fill='none'%3E%3Cg stroke='%23ffffff' stroke-opacity='0.065' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M24 54V30l18-12 18 12v24H24z'/%3E%3Crect x='33' y='36' width='7' height='8'/%3E%3Crect x='44' y='36' width='7' height='8'/%3E%3Ccircle cx='120' cy='34' r='13'/%3E%3Cpath d='M115 29h10M115 34h10M118 29c3 0 5 2 5 5s-2 5-5 5l6 6'/%3E%3Crect x='22' y='108' width='36' height='18' rx='3'/%3E%3Cpath d='M22 117h36M28 108v-6h10v6'/%3E%3Ccircle cx='116' cy='116' r='8'/%3E%3Cpath d='M124 116h18v7M135 116v5'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 160px 160px;
+}
+
+.lp-blockprint-dark {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160' fill='none'%3E%3Cg stroke='%234a2d4b' stroke-opacity='0.075' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M24 54V30l18-12 18 12v24H24z'/%3E%3Crect x='33' y='36' width='7' height='8'/%3E%3Crect x='44' y='36' width='7' height='8'/%3E%3Ccircle cx='120' cy='34' r='13'/%3E%3Cpath d='M115 29h10M115 34h10M118 29c3 0 5 2 5 5s-2 5-5 5l6 6'/%3E%3Crect x='22' y='108' width='36' height='18' rx='3'/%3E%3Cpath d='M22 117h36M28 108v-6h10v6'/%3E%3Ccircle cx='116' cy='116' r='8'/%3E%3Cpath d='M124 116h18v7M135 116v5'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 160px 160px;
+}
+
+/* Dotted separator rule */
+.lp-rule-dots {
+  height: 2px;
+  width: 100%;
+  background-image: radial-gradient(currentColor 1.25px, transparent 1.25px);
+  background-size: 9px 2px;
+  background-repeat: repeat-x;
+}
+
+/* Ledger card styling matching reference section 4 */
+.lp-ledger-sheet {
+  position: relative;
+  background: #fcf9fc;
+  color: #291d2c;
+  border-radius: 1.25rem;
+  box-shadow: 0 28px 64px -18px rgba(23, 14, 25, 0.45);
+}
+
+.lp-ledger-binding {
+  height: 14px;
+  border-radius: 1.25rem 1.25rem 0 0;
+  background: linear-gradient(90deg, #8b1e3f 0%, #a52548 50%, #8b1e3f 100%);
+  border-bottom: 2px dashed rgba(255, 255, 255, 0.45);
+}
+
+/* Torn-paper transition strips */
+.lp-torn-divider {
+  display: block;
+  width: 100%;
+  height: 28px;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Rotating stamp seal */
+@keyframes lp-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.lp-spin-slow {
+  animation: lp-spin-slow 24s linear infinite;
+}
+
+@keyframes lp-marquee {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.lp-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: lp-marquee 32s linear infinite;
+}
+
+.lp-marquee-track:hover {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-spin-slow,
+  .lp-marquee-track {
+    animation: none !important;
+  }
+}

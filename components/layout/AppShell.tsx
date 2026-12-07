@@ -68,7 +68,11 @@ export default function AppShell({ children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const hasSession = useSyncExternalStore(subscribeToStorage, readSession, () => null);
-  const isPublicRoute = pathname === "/login" || pathname === "/signup" || pathname === "/rent/autopay";
+  const isPublicRoute =
+    pathname === "/" ||
+    pathname === "/login" ||
+    pathname === "/signup" ||
+    pathname === "/rent/autopay";
 
   useEffect(() => {
     if (hasSession === false && !isPublicRoute) {

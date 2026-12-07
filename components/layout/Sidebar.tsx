@@ -9,7 +9,7 @@ export default function Sidebar() {
   const path = usePathname();
   return (
     <aside className="workspace-sidebar hidden lg:flex">
-      <Link href="/" className="workspace-brand"><span><Building2 className="size-5" /></span>PgInfo</Link>
+      <Link href="/home" className="workspace-brand"><span><Building2 className="size-5" /></span>PgInfo</Link>
       <nav aria-label="Workspace" className="mt-9 space-y-1">
         {navigation.map(({ label, href, icon: Icon }) => {
           const active = isNavigationActive(path, href);

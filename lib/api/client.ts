@@ -187,7 +187,7 @@ export const authActions = {
     authStorage.setToken(result.accessToken);
     authStorage.setOrgId(id);
     authStorage.setUser({ ...user, activeOrganizationId: id, activeOrganizationRole: result.role });
-    window.location.replace("/");
+    window.location.replace("/home");
   },
 
   async logout(): Promise<void> {
