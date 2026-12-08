@@ -20,13 +20,14 @@
     --accent-foreground: #623062;
     --destructive: #a52548;
     --border: #e2d6e2;
+    --border-strong: #c8b6c8;
     --input: #957f94;
     --field: #fcf9fc;
     --shadow-ink: 46 24 48;
-    --motion-fast: 140ms;
-    --motion-enter: 220ms;
-    --motion-exit: 160ms;
-    --ease-out: cubic-bezier(.2, .75, .25, 1);
+    --motion-fast: 160ms;
+    --motion-enter: 260ms;
+    --motion-exit: 180ms;
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
     --ring: #703d70;
     --workspace-aqua: #e2eeed;
     --workspace-soft: #f2eaf2;
@@ -57,6 +58,7 @@
     --accent-foreground: #f2c9e9;
     --destructive: #ffa5b7;
     --border: #413848;
+    --border-strong: #5c4e67;
     --input: #817487;
     --ring: #e6b7e0;
     --workspace-aqua: #223032;
@@ -125,12 +127,67 @@ body {
 .app-sidebar {
   background-color: var(--sidebar-bg);
   border-color: rgba(255, 255, 255, 0.1);
-  transition: width 320ms cubic-bezier(0.2, 0.75, 0.25, 1);
+  transition: width 260ms cubic-bezier(0.2, 0.75, 0.25, 1), box-shadow 260ms ease;
 }
 
 .app-bottom-nav {
-  background-color: var(--sidebar-bg);
-  border-color: rgba(255, 255, 255, 0.12);
+  background-color: var(--card);
+  border-color: var(--border);
+}
+
+.search-pill-glow {
+  position: relative;
+  background: rgba(15, 8, 22, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 0 0 1px rgba(230, 183, 224, 0.16), 0 4px 16px rgba(18, 6, 24, 0.28);
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+.search-pill-glow:hover,
+.search-pill-glow:focus-visible {
+  background: rgba(15, 8, 22, 0.5);
+  border-color: rgba(230, 183, 224, 0.55);
+  box-shadow: 0 0 0 1px rgba(230, 183, 224, 0.35), 0 6px 20px rgba(18, 6, 24, 0.36);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.drawer-left-enter {
+  animation: drawer-slide-left 220ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+@keyframes drawer-slide-left {
+  from {
+    opacity: 0.75;
+    transform: translateX(-1.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.sheet-bottom-enter {
+  animation: sheet-slide-up 240ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+@keyframes sheet-slide-up {
+  from {
+    opacity: 0.7;
+    transform: translateY(2rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+:root {
+  --app-header-height: 3.5rem;
+  --sidebar-collapsed-width: 4.25rem;
 }
 
 .property-selector-backdrop {
@@ -269,11 +326,11 @@ body {
 .workspace-form label { display: grid; gap: .45rem; min-width: 0; color: var(--foreground); font-size: .85rem; font-weight: 600; line-height: 1.4; }
 
 .workspace-shell :is(a, button, select):focus-visible, .workspace-dialog :is(a, button, select, input, textarea):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.workspace-enter { animation: workspace-fade var(--motion-enter) var(--ease-out); }
+.workspace-enter { animation: workspace-enter var(--motion-enter) var(--ease-out) both; }
 .skeleton-bar { border-radius: .25rem; background: linear-gradient(100deg, var(--skeleton-base) 25%, var(--skeleton-highlight) 48%, var(--skeleton-base) 70%); background-size: 220% 100%; animation: workspace-shimmer 1.6s linear infinite; }
 @keyframes workspace-shimmer { to { background-position: -220% 0; } }
 @keyframes workspace-fade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes workspace-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes workspace-enter { from { opacity: 0; transform: translate3d(0, 8px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
 
 @media (min-width: 1024px) { .workspace-bottom { display: none; } }
 @media (prefers-reduced-motion: reduce) {
@@ -407,7 +464,26 @@ body {
 .workspace-search > input { min-height: 2.65rem; }
 .brand-hover:hover { background-color: color-mix(in srgb, var(--primary) 86%, var(--card)); }
 .workspace-button, .workspace-icon, .workspace-action, .workspace-tabs a, .property-option {
-  transition: color var(--motion-fast) ease, background-color var(--motion-fast) ease, border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
+  transition: color var(--motion-fast) ease, background-color var(--motion-fast) ease, border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease, transform var(--motion-fast) var(--ease-out);
+}
+.workspace-button:active:not(:disabled), .workspace-icon:active:not(:disabled) {
+  transform: scale(0.985);
+}
+.workspace-input {
+  width: 100%;
+  min-height: 2.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.75rem;
+  background-color: var(--field);
+  color: var(--foreground);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  transition: border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease, background-color var(--motion-fast) ease;
+}
+.workspace-input:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 16%, transparent);
 }
 
 .workspace-button:focus-visible, .workspace-icon:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }

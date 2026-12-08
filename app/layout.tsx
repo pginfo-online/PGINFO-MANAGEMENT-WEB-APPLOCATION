@@ -25,7 +25,7 @@ const notoDevanagari = Noto_Sans_Devanagari({
   display: "swap",
 });
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://pginfo.business";
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.pginfo.in";
 
 export const viewport: Viewport = {
   themeColor: [

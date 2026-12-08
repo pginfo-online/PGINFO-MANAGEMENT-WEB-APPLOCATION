@@ -3,7 +3,7 @@
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Landmark, Link2, RefreshCw, X } from "lucide-react";
+import { Info, Landmark, Link2, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError, authStorage } from "@/lib/api/client";
 import { formatINR } from "@/lib/utils";
@@ -36,6 +36,10 @@ export default function BankAccountsView() {
   return (
     <>
       <PageHeading title="Bank accounts" description="Manage Cashfree settlement accounts and property links." />
+      <div className="mb-4 flex items-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--secondary)]/70 px-4 py-2.5 text-xs font-medium text-slate-700">
+        <Info className="h-4 w-4 shrink-0 text-[var(--primary)]" />
+        <span>This section always includes all your properties across the workspace.</span>
+      </div>
       {canManage && <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-600">
           Rent commission {commission.data?.policy

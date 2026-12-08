@@ -1,14 +1,15 @@
 "use client";
 
-import { useDebouncedValue } from "@/lib/use-debounced-value";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpDown,
-  ArrowUpRight,
+  ChevronDown,
+  ChevronUp,
+  Download,
   ExternalLink,
   FileWarning,
   MessageCircle,
@@ -22,18 +23,21 @@ import {
 import { toast } from "sonner";
 import { api, authStorage } from "@/lib/api/client";
 import { usePropertyStore, useUiStore } from "@/lib/store";
-import { formatDate, formatINR } from "@/lib/utils";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { cn, formatDate, formatINR } from "@/lib/utils";
 import BalanceActions from "../money/BalanceActions";
 import ReminderBatchStatus from "../communications/ReminderBatchStatus";
 import { useReminderBatch } from "../communications/useReminderBatch";
-import { PageHeading, QueryError, Skeleton } from "../layout/WorkspaceUI";
+import KpiStrip, { type KpiStripItem } from "../layout/KpiStrip";
+import { QueryError, Skeleton } from "../layout/WorkspaceUI";
+import TenantQuickDrawer from "./TenantQuickDrawer";
 
 const statuses = [
   ["", "Tenant Status"],
   ["ACTIVE", "Active"],
-  ["NOTICE_PERIOD", "On notice"],
+  ["NOTICE_PERIOD", "On Notice"],
   ["PENDING_MOVE_IN", "Expected"],
-  ["MOVED_OUT", "Moved out"],
+  ["MOVED_OUT", "Moved Out"],
   ["ARCHIVED", "Archived"],
 ];
 
@@ -45,6 +49,9 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
 
   const { selectedPropertyId, activePropertyName } = usePropertyStore();
   const { setSelectedTenantForDue, setAnnouncementsOpen } = useUiStore();
+  const [overviewOpen, setOverviewOpen] = useState(true);
+  const [kpiKey, setKpiKey] = useState<string | null>(initialKyc === "PENDING" ? "kycPending" : null);
+  const [quickTenantId, setQuickTenantId] = useState<string | null>(null);
   const [balanceId, setBalanceId] = useState("");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState(former ? "MOVED_OUT" : "");
@@ -54,6 +61,7 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
   const [createdAtPreset, setCreatedAtPreset] = useState("ALL");
   const [sortBy, setSortBy] = useState<SortColumn | undefined>(undefined);
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [pagination, setPagination] = useState({ scope: "", page: 1 });
   const term = useDebouncedValue(search.trim());
 
@@ -77,12 +85,30 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
   const [confirmation, setConfirmation] = useState<string[]>();
   const selected = selection.scope === selectionScope ? selection.ids : [];
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        document.getElementById("tenants-search-input")?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   function select(id: string, checked: boolean) {
     setSelection({
       scope: selectionScope,
       ids: checked ? [...selected, id] : selected.filter((item) => item !== id),
     });
   }
+
+  const overviewQuery = useQuery({
+    queryKey: ["dashboardMetrics", "overview", selectedPropertyId, "tenants-strip"],
+    queryFn: ({ signal }) =>
+      api.dashboard.getOverview(selectedPropertyId ?? undefined, undefined, signal),
+    enabled: !former,
+  });
 
   const residents = useQuery({
     queryKey: [
@@ -139,6 +165,7 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
 
   const resetFilters = () => {
     setSearch("");
+    setKpiKey(null);
     setStatus(former ? "MOVED_OUT" : "");
     setKycStatus("ALL");
     setEvictionStatus("ALL");
@@ -148,8 +175,21 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
     setSortOrder("asc");
   };
 
+  const handleKpiSelect = (key: string | null) => {
+    setKpiKey(key);
+    setStatus("");
+    setKycStatus("ALL");
+    setEvictionStatus("ALL");
+    setMoveInPreset("ALL");
+    if (key === "active") setStatus("ACTIVE");
+    else if (key === "notice") setStatus("NOTICE_PERIOD");
+    else if (key === "joining") setStatus("PENDING_MOVE_IN");
+    else if (key === "newTenants") setMoveInPreset("THIS_MONTH");
+    else if (key === "kycPending") setKycStatus("PENDING");
+  };
+
   const canRemind = ["OWNER", "ADMIN", "MANAGER"].includes(
-    authStorage.getUser()?.activeOrganizationRole ?? "",
+    authStorage.getUser()?.activeOrganizationRole ?? ""
   );
 
   const reminders = useReminderBatch();
@@ -174,10 +214,14 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
     const scopeLabel = selected.length ? `${selected.length} selected tenants` : activePropertyName;
     if (
       confirm(
-        `Send ${kind === "autopay" ? "autopay" : "rent payment"} reminders for ${scopeLabel}?`,
+        `Send ${kind === "autopay" ? "autopay" : "rent payment"} reminders for ${scopeLabel}?`
       )
     ) {
-      reminders.start({ kind, propertyId: selectedPropertyId ?? undefined, residentIds: selected.length ? selected : undefined });
+      reminders.start({
+        kind,
+        propertyId: selectedPropertyId ?? undefined,
+        residentIds: selected.length ? selected : undefined,
+      });
     }
   }
 
@@ -202,8 +246,8 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
     }
     if (tenant.status === "PENDING_MOVE_IN") {
       return {
-        label: "Expected",
-        tone: "bg-blue-50 text-blue-700 border-blue-200",
+        label: "Joining Request",
+        tone: "bg-[var(--accent)] text-[var(--accent-foreground)] border-[var(--border)]",
       };
     }
     if (tenant.status === "MOVED_OUT") {
@@ -218,6 +262,21 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
     };
   };
 
+  const ov = overviewQuery.data;
+  const kpiItems: KpiStripItem[] = former
+    ? [
+        { key: "movedOut", label: "Former Tenants", value: residents.data?.meta.total ?? 0, tone: "neutral" },
+      ]
+    : [
+        { key: "active", label: "Total Active Tenants", value: ov?.operational.activeTenants ?? residents.data?.meta.total ?? 0, tone: "primary" },
+        { key: "newTenants", label: "New Tenants (Month)", value: ov?.operational.periodMoveIns ?? 0, tone: "success" },
+        { key: "notice", label: "Under Notice", value: ov?.operational.noticePeriodTenants ?? 0, tone: "warning" },
+        { key: "joining", label: "Joining Requests", value: ov?.operational.upcomingMoveIns ?? 0, tone: "primary" },
+        { key: "kycPending", label: "KYC Pending", value: ov?.pendingTasks.tenantsWithoutIdProof ?? 0, tone: "danger" },
+        { key: "noAgreement", label: "Without Agreement", value: ov?.pendingTasks.tenantsWithoutAgreement ?? 0, tone: "warning", filterable: false },
+        { key: "defaulters", label: "Rent Defaulters", value: ov?.operational.rentDefaulters ?? 0, tone: "danger", filterable: false },
+      ];
+
   const hasActiveFilters =
     Boolean(search) ||
     (former ? status !== "MOVED_OUT" : Boolean(status)) ||
@@ -227,187 +286,206 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
     createdAtPreset !== "ALL";
 
   return (
-    <>
-      <PageHeading
-        title={former ? "Former tenants" : "Tenants"}
-        description={
-          former
-            ? "Review moved-out and archived resident records."
-            : `Manage residents and their stays across ${selectedPropertyId ? activePropertyName : "all properties"}.`
-        }
-        action={
-          former ? undefined : (
-            <div className="flex flex-wrap gap-2">
-              <button className="workspace-button" onClick={() => setAnnouncementsOpen(true)}>
-                <Send className="size-4" /> Announcements
-              </button>
-              <Link href="/people/tenants/addTenant" className="workspace-button primary">
-                <Plus className="size-4" /> Add tenant
-              </Link>
-            </div>
-          )
-        }
-      />
+    <div className="space-y-4 pb-12">
+      {/* Top Bar matching ref-3.png */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => setOverviewOpen((v) => !v)}
+          className="inline-flex items-center gap-1.5 text-lg sm:text-xl font-bold text-slate-900 cursor-pointer"
+        >
+          <span>{former ? "Old Tenants Overview" : "Tenants Overview"}</span>
+          {overviewOpen ? (
+            <ChevronUp className="h-4 w-4 text-slate-500" />
+          ) : (
+            <ChevronDown className="h-4 w-4 text-slate-500" />
+          )}
+        </button>
 
-      {!former && canRemind && (
-        <div className="mb-4 flex flex-wrap gap-2">
-          <button
-            className="workspace-button"
-            disabled={reminders.active && !reminders.terminal}
-            onClick={() => sendReminder("rent")}
-          >
-            WhatsApp rent reminders
-          </button>
-          <button
-            className="workspace-button"
-            disabled={reminders.active && !reminders.terminal}
-            onClick={() => sendReminder("autopay")}
-          >
-            Autopay reminders
-          </button>
-          <button
-            className="workspace-button"
-            disabled={report.isPending}
-            onClick={() => report.mutate()}
-          >
-            Download tenant CSV
-          </button>
-        </div>
-      )}
+        <div className="flex flex-wrap items-center gap-2 flex-1 justify-end">
+          <label className="workspace-search max-w-xs sm:max-w-sm">
+            <Search className="h-4 w-4" />
+            <input
+              id="tenants-search-input"
+              aria-label="Search your tenants"
+              placeholder="Search your tenants..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <kbd className="hidden sm:inline rounded border border-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
+              ⌘ F
+            </kbd>
+          </label>
 
-      {!former && <ReminderBatchStatus tracker={reminders} />}
-
-      {/* Search and filters */}
-      <div className="mb-4 flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 flex-wrap">
-            <span className="text-base font-bold text-slate-900 tabular-nums">
-              {residents.data ? `${residents.data.meta.total} Results` : "Tenants"}
-            </span>
-            <label className="workspace-search min-w-[220px] sm:w-72">
-              <Search className="size-4" />
-              <input
-                aria-label="Search tenants"
-                placeholder="Search by name or phone"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                maxLength={120}
-              />
-            </label>
-            {selected.length > 0 && (
+          {!former && (
+            <>
               <button
-                className="workspace-button primary"
-                onClick={() => setConfirmation(selected)}
+                type="button"
+                onClick={() => setAnnouncementsOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-[var(--primary)] hover:bg-[var(--secondary)] transition cursor-pointer"
               >
-                Move out selected ({selected.length})
+                <Send className="h-3.5 w-3.5" />
+                <span>Announcements</span>
               </button>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {!former && (
-              <>
-                <select
-                  aria-label="KYC status"
-                  value={kycStatus}
-                  onChange={(e) => setKycStatus(e.target.value)}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-slate-300 cursor-pointer"
-                >
-                  <option value="ALL">KYC Status</option>
-                  <option value="UPLOADED">KYC Uploaded</option>
-                  <option value="PENDING">KYC Pending</option>
-                </select>
-
-                <select
-                  aria-label="Move in date"
-                  value={moveInPreset}
-                  onChange={(e) => setMoveInPreset(e.target.value)}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-slate-300 cursor-pointer"
-                >
-                  <option value="ALL">Move In Date</option>
-                  <option value="LAST_7_DAYS">Last 7 Days</option>
-                  <option value="LAST_30_DAYS">Last 30 Days</option>
-                  <option value="THIS_MONTH">This Month</option>
-                </select>
-
-                <select
-                  aria-label="Created at"
-                  value={createdAtPreset}
-                  onChange={(e) => setCreatedAtPreset(e.target.value)}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-slate-300 cursor-pointer"
-                >
-                  <option value="ALL">Created At</option>
-                  <option value="LAST_7_DAYS">Last 7 Days</option>
-                  <option value="LAST_30_DAYS">Last 30 Days</option>
-                  <option value="THIS_MONTH">This Month</option>
-                </select>
-              </>
-            )}
-
-            <select
-              aria-label="Tenant status"
-              value={status}
-              onChange={(event) => setStatus(event.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-slate-300 cursor-pointer"
-            >
-              {(former ? statuses.slice(-2) : statuses).map(([value, label]) => (
-                <option value={value} key={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-
-            {!former && (
-              <select
-                aria-label="Eviction status"
-                value={evictionStatus}
-                onChange={(e) => setEvictionStatus(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-slate-300 cursor-pointer"
+              <Link
+                href="/people/tenants/addTenant"
+                className="workspace-button primary"
               >
-                <option value="ALL">Eviction Status</option>
-                <option value="ON_NOTICE">On Notice</option>
-                <option value="ACTIVE_STAY">Active Stay</option>
-              </select>
-            )}
-
-            <button
-              type="button"
-              onClick={resetFilters}
-              disabled={!hasActiveFilters && !sortBy}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer disabled:opacity-50"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5 text-slate-500" />
-              <span>Filters</span>
-            </button>
-          </div>
+                <Plus className="h-4 w-4" />
+                <span>Add Tenant</span>
+              </Link>
+            </>
+          )}
         </div>
       </div>
 
-      {residents.isPending && <Skeleton layout="cards" count={6} />}
+      {/* KPI Filter Strip */}
+      {overviewOpen && !former && (
+        <KpiStrip
+          items={kpiItems}
+          activeKey={kpiKey}
+          onSelect={handleKpiSelect}
+        />
+      )}
+
+      {/* Results & Filters Row */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <p className="text-sm sm:text-base font-bold text-slate-900 tabular-nums">
+            {residents.data?.meta.total ?? 0} Results
+          </p>
+
+          {!former && canRemind && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={reminders.active && !reminders.terminal}
+                onClick={() => sendReminder("rent")}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition cursor-pointer"
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                <span>Rent Reminders</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => report.mutate()}
+                disabled={report.isPending}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>CSV</span>
+              </button>
+            </div>
+          )}
+
+          {selected.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setConfirmation(selected)}
+              className="rounded-xl bg-rose-600 px-3 py-1 text-xs font-bold text-white hover:bg-rose-700 transition cursor-pointer"
+            >
+              Move out ({selected.length})
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="KYC Status"
+            value={kycStatus}
+            onChange={(e) => setKycStatus(e.target.value)}
+            className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer"
+          >
+            <option value="ALL">KYC Status</option>
+            <option value="UPLOADED">KYC Uploaded</option>
+            <option value="PENDING">KYC Pending</option>
+          </select>
+
+          <select
+            aria-label="Move In Date"
+            value={moveInPreset}
+            onChange={(e) => setMoveInPreset(e.target.value)}
+            className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer"
+          >
+            <option value="ALL">Move In Date</option>
+            <option value="LAST_7_DAYS">Last 7 Days</option>
+            <option value="LAST_30_DAYS">Last 30 Days</option>
+            <option value="THIS_MONTH">This Month</option>
+          </select>
+
+          {!former && (
+            <select
+              aria-label="Tenant Status"
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer"
+            >
+              {statuses.map(([val, lbl]) => (
+                <option key={val} value={val}>{lbl}</option>
+              ))}
+            </select>
+          )}
+
+          <select
+            aria-label="Eviction Status"
+            value={evictionStatus}
+            onChange={(e) => setEvictionStatus(e.target.value)}
+            className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer"
+          >
+            <option value="ALL">Eviction Status</option>
+            <option value="ON_NOTICE">On Notice</option>
+            <option value="ACTIVE_STAY">Active Stay</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setFiltersOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>Filters</span>
+          </button>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+      </div>
+
+      <ReminderBatchStatus tracker={reminders} />
+
+      {residents.isPending && <Skeleton count={6} />}
       {residents.error && (
         <QueryError error={residents.error} retry={() => void residents.refetch()} />
       )}
-      {residents.isSuccess && !rows.length && (
-        <p className="workspace-card p-8 text-sm text-slate-600">
-          {hasActiveFilters
-            ? "No tenants match these filters."
-            : "Add a tenant to start managing stays."}
-        </p>
+
+      {residents.isSuccess && rows.length === 0 && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center">
+          <p className="text-sm font-bold text-slate-800">No tenants match these filters</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Try clearing filters or switching properties.
+          </p>
+        </div>
       )}
 
-      {/* Desktop Table View (lg and up) matching ref-5.png */}
+      {/* Desktop Table matching ref-3.png */}
       {rows.length > 0 && (
-        <div className="hidden lg:block rounded-2xl border border-slate-200/90 bg-white shadow-xs overflow-hidden">
+        <div className="hidden lg:block rounded-2xl border border-slate-200/90 bg-white shadow-2xs overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500 select-none">
+                <tr className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   {!former && (
-                    <th className="py-3.5 pl-4 pr-2 w-10">
+                    <th className="py-3.5 pl-4 pr-2 w-8">
                       <input
                         type="checkbox"
-                        className="size-4 accent-emerald-800 rounded"
-                        aria-label="Select all tenants on this page"
+                        aria-label="Select all tenants on page"
                         checked={allSelected}
                         onChange={(e) => toggleSelectAll(e.target.checked)}
                       />
@@ -419,8 +497,7 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
                       onClick={() => handleSort("name")}
                       className="inline-flex items-center gap-1 hover:text-slate-900 cursor-pointer"
                     >
-                      <span>NAME</span>
-                      <ArrowUpDown className="h-3 w-3 opacity-70" />
+                      Name <ArrowUpDown className="h-3 w-3" />
                     </button>
                   </th>
                   <th className="py-3.5 px-4">
@@ -429,8 +506,7 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
                       onClick={() => handleSort("room")}
                       className="inline-flex items-center gap-1 hover:text-slate-900 cursor-pointer"
                     >
-                      <span>ROOM</span>
-                      <ArrowUpDown className="h-3 w-3 opacity-70" />
+                      Room <ArrowUpDown className="h-3 w-3" />
                     </button>
                   </th>
                   <th className="py-3.5 px-4">
@@ -439,8 +515,7 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
                       onClick={() => handleSort("rent")}
                       className="inline-flex items-center gap-1 hover:text-slate-900 cursor-pointer"
                     >
-                      <span>RENT</span>
-                      <ArrowUpDown className="h-3 w-3 opacity-70" />
+                      Rent <ArrowUpDown className="h-3 w-3" />
                     </button>
                   </th>
                   <th className="py-3.5 px-4">
@@ -449,8 +524,7 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
                       onClick={() => handleSort("checkOutDate")}
                       className="inline-flex items-center gap-1 hover:text-slate-900 cursor-pointer"
                     >
-                      <span>CHECK OUT DATE</span>
-                      <ArrowUpDown className="h-3 w-3 opacity-70" />
+                      Check Out Date <ArrowUpDown className="h-3 w-3" />
                     </button>
                   </th>
                   <th className="py-3.5 px-4">
@@ -459,141 +533,123 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
                       onClick={() => handleSort("dues")}
                       className="inline-flex items-center gap-1 hover:text-slate-900 cursor-pointer"
                     >
-                      <span>DUES</span>
-                      <ArrowUpDown className="h-3 w-3 opacity-70" />
+                      Dues <ArrowUpDown className="h-3 w-3" />
                     </button>
                   </th>
-                  <th className="py-3.5 px-4">
-                    <button
-                      type="button"
-                      onClick={() => handleSort("status")}
-                      className="inline-flex items-center gap-1 hover:text-slate-900 cursor-pointer"
-                    >
-                      <span>STATUS</span>
-                      <ArrowUpDown className="h-3 w-3 opacity-70" />
-                    </button>
-                  </th>
-                  <th className="py-3.5 px-4 text-right">ACTIONS</th>
+                  <th className="py-3.5 px-4">Status</th>
+                  <th className="py-3.5 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
                 {rows.map((tenant) => {
-                  const name = [tenant.firstName, tenant.lastName].filter(Boolean).join(" ");
-                  const roomLabel = tenant.room?.roomNumber
-                    ? `${tenant.room.roomNumber}${tenant.bed?.bedNumber ? ` Bed ${tenant.bed.bedNumber}` : ""}`
-                    : "Unassigned";
-                  const checkOutDate = former
-                    ? tenant.moveOutDate
-                    : tenant.expectedVacatingDate;
-                  const statusBadge = getTenantStatusBadge(tenant);
-                  const duesPaise = typeof tenant.dues === "number" ? tenant.dues : 0;
+                  const badge = getTenantStatusBadge(tenant);
+                  const isChecked = selected.includes(tenant.id);
+                  const canSelect = !former && ["ACTIVE", "NOTICE_PERIOD"].includes(tenant.status);
+                  const fullName = [tenant.firstName, tenant.lastName].filter(Boolean).join(" ");
 
                   return (
-                    <tr key={tenant.id} className="hover:bg-slate-50/70 transition">
+                    <tr
+                      key={tenant.id}
+                      onClick={() => setQuickTenantId(tenant.id)}
+                      className="hover:bg-[var(--secondary)]/35 transition cursor-pointer"
+                    >
                       {!former && (
-                        <td className="py-3.5 pl-4 pr-2">
-                          {["ACTIVE", "NOTICE_PERIOD"].includes(tenant.status) && (
+                        <td
+                          className="py-3.5 pl-4 pr-2"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {canSelect && (
                             <input
                               type="checkbox"
-                              className="size-4 accent-emerald-800 rounded"
-                              aria-label={`Select ${name} for move-out`}
-                              checked={selected.includes(tenant.id)}
-                              onChange={(event) => select(tenant.id, event.target.checked)}
+                              aria-label={`Select ${fullName}`}
+                              checked={isChecked}
+                              onChange={(e) => select(tenant.id, e.target.checked)}
                             />
                           )}
                         </td>
                       )}
                       <td className="py-3.5 px-4">
-                        <Link
-                          href={`/people/tenants/${tenant.id}`}
-                          className="flex items-center gap-3 group"
-                        >
-                          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-orange-100 text-xs font-bold text-orange-700">
-                            {(tenant.firstName?.[0] ?? "T").toUpperCase()}
-                            {(tenant.lastName?.[0] ?? "").toUpperCase()}
+                        <div className="flex items-center gap-3">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-xs font-bold">
+                            {tenant.firstName?.[0]?.toUpperCase() ?? "T"}
                           </span>
                           <div className="min-w-0">
-                            <span className="block font-semibold text-slate-900 group-hover:text-blue-700 truncate">
-                              {name}
-                            </span>
-                            {tenant.property?.name && (
-                              <span className="block text-xs text-slate-500 truncate">
-                                {tenant.property.name}
-                              </span>
-                            )}
+                            <p className="font-bold text-slate-900 truncate">{fullName}</p>
+                            <p className="text-xs text-slate-500">
+                              {tenant.property?.name || tenant.mobile}
+                            </p>
                           </div>
-                        </Link>
+                        </div>
                       </td>
-                      <td className="py-3.5 px-4 font-medium text-slate-800 whitespace-nowrap">
-                        {roomLabel}
+                      <td className="py-3.5 px-4 font-medium text-slate-700 whitespace-nowrap">
+                        {tenant.room?.roomNumber
+                          ? `${tenant.room.roomNumber}${tenant.bed?.bedNumber ? ` ${tenant.bed.bedNumber}` : ""}`
+                          : "—"}
                       </td>
-                      <td className="py-3.5 px-4 font-semibold text-slate-900 tabular-nums whitespace-nowrap">
-                        {tenant.monthlyRent != null ? formatINR(tenant.monthlyRent) : "₹0"}
+                      <td className="py-3.5 px-4 font-bold text-slate-900 tabular-nums">
+                        {formatINR(tenant.monthlyRent)}
                       </td>
-                      <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
-                        {checkOutDate ? formatDate(checkOutDate) : "-"}
+                      <td className="py-3.5 px-4 text-slate-600 whitespace-nowrap">
+                        {tenant.expectedVacatingDate ? formatDate(tenant.expectedVacatingDate) : "-"}
                       </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap">
+                      <td
+                        className="py-3.5 px-4 tabular-nums"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <Link
-                          href={`/people/tenants/${tenant.id}`}
-                          className={`inline-flex items-center gap-1 font-semibold tabular-nums hover:underline ${
-                            duesPaise > 0 ? "text-rose-600" : "text-slate-700"
-                          }`}
+                          href={`/people/tenants/${tenant.id}?tab=passbook`}
+                          className={cn(
+                            "inline-flex items-center gap-1 font-bold hover:underline",
+                            (tenant.dues ?? 0) > 0 ? "text-rose-600" : "text-slate-700"
+                          )}
                         >
-                          <span>{formatINR(duesPaise)}</span>
-                          <ExternalLink className="h-3.5 w-3.5 opacity-75" />
+                          <span>{formatINR(tenant.dues ?? 0)}</span>
+                          <ExternalLink className="h-3 w-3" />
                         </Link>
                       </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap">
+                      <td className="py-3.5 px-4">
                         <span
-                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium ${statusBadge.tone}`}
-                        >
-                          {!former && !tenant.idProofUrl && (
-                            <FileWarning className="h-3.5 w-3.5 shrink-0" />
+                          className={cn(
+                            "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold whitespace-nowrap",
+                            badge.tone
                           )}
-                          <span>{statusBadge.label}</span>
+                        >
+                          {!former && !tenant.idProofUrl && <FileWarning className="h-3 w-3" />}
+                          {badge.label}
                         </span>
                       </td>
-                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center justify-end gap-2">
+                      <td
+                        className="py-3.5 px-4"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex items-center justify-end gap-1.5">
                           {["ACTIVE", "NOTICE_PERIOD"].includes(tenant.status) && (
                             <button
                               type="button"
                               onClick={() => setSelectedTenantForDue(tenant)}
-                              className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 transition cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-[var(--primary)] hover:bg-[var(--secondary)] transition cursor-pointer"
                             >
-                              <Plus className="h-3.5 w-3.5" />
-                              <span>Dues</span>
+                              <Plus className="h-3 w-3" /> Dues
                             </button>
                           )}
                           {tenant.mobile && (
                             <a
                               href={`tel:${tenant.mobile}`}
-                              title={`Call ${name}`}
-                              aria-label={`Call ${name}`}
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-amber-50 text-amber-600 hover:bg-amber-100 transition"
+                              aria-label={`Call ${fullName}`}
+                              className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-50 text-amber-600 hover:bg-amber-100 transition"
                             >
                               <Phone className="h-3.5 w-3.5" />
                             </a>
                           )}
-                          {!former && tenant.mobile && (
+                          {!former && (
                             <button
                               type="button"
                               onClick={() => setBalanceId(tenant.id)}
-                              title={`WhatsApp & Balance actions for ${name}`}
-                              aria-label={`WhatsApp actions for ${name}`}
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500 text-white hover:bg-emerald-600 transition cursor-pointer"
+                              aria-label={`WhatsApp ${fullName}`}
+                              className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition cursor-pointer"
                             >
                               <MessageCircle className="h-3.5 w-3.5" />
                             </button>
-                          )}
-                          {former && (
-                            <Link
-                              href={`/people/tenants/${tenant.id}`}
-                              className="workspace-button"
-                            >
-                              Profile <ArrowUpRight className="size-3.5" />
-                            </Link>
                           )}
                         </div>
                       </td>
@@ -606,92 +662,78 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
         </div>
       )}
 
-      {/* Mobile & Tablet Card View (< lg) */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:hidden">
+      {/* Mobile Cards */}
+      <div className="grid gap-3 lg:hidden">
         {rows.map((tenant) => {
-          const name = [tenant.firstName, tenant.lastName].filter(Boolean).join(" ");
-          const statusBadge = getTenantStatusBadge(tenant);
+          const badge = getTenantStatusBadge(tenant);
+          const fullName = [tenant.firstName, tenant.lastName].filter(Boolean).join(" ");
           return (
-            <article className="workspace-card p-5" key={tenant.id}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="workspace-icon-tile font-semibold">
-                  {tenant.firstName?.[0]}
-                  {tenant.lastName?.[0]}
-                </span>
-                <div className="flex items-center gap-2">
-                  <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusBadge.tone}`}>
-                    {statusBadge.label}
+            <div
+              key={tenant.id}
+              onClick={() => setQuickTenantId(tenant.id)}
+              className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs space-y-3 cursor-pointer"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-sm font-bold">
+                    {tenant.firstName?.[0]?.toUpperCase() ?? "T"}
                   </span>
-                  {!former && ["ACTIVE", "NOTICE_PERIOD"].includes(tenant.status) && (
-                    <input
-                      type="checkbox"
-                      className="size-4 accent-emerald-800"
-                      aria-label={`Select ${name} for move-out`}
-                      checked={selected.includes(tenant.id)}
-                      onChange={(event) => select(tenant.id, event.target.checked)}
-                    />
-                  )}
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-slate-900">{fullName}</p>
+                    <p className="truncate text-xs text-slate-500">
+                      {[tenant.room?.roomNumber ? `Room ${tenant.room.roomNumber}` : null, tenant.mobile]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  </div>
                 </div>
+                <span className={cn("rounded-lg border px-2 py-0.5 text-[10px] font-semibold shrink-0", badge.tone)}>
+                  {badge.label}
+                </span>
               </div>
-              <h2 className="mt-4 text-lg font-semibold">{name}</h2>
-              <p className="mt-1 text-sm text-slate-600">
-                {[
-                  tenant.property?.name,
-                  tenant.room?.roomNumber ? `Room ${tenant.room.roomNumber}` : null,
-                  tenant.bed?.bedNumber ? `Bed ${tenant.bed.bedNumber}` : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ") || "Room unassigned"}
-              </p>
-              <div className="mt-3 flex flex-wrap gap-3 text-sm text-slate-600">
-                {tenant.mobile && (
-                  <a
-                    href={`tel:${tenant.mobile}`}
-                    className="underline decoration-slate-300 underline-offset-2"
-                  >
-                    {tenant.mobile}
-                  </a>
-                )}
-                {tenant.monthlyRent != null && <span>{formatINR(tenant.monthlyRent)} / month</span>}
+
+              <div className="flex items-center justify-between text-xs border-t border-slate-100 pt-2.5">
+                <span className="text-slate-500">
+                  Rent <strong className="text-slate-900">{formatINR(tenant.monthlyRent)}</strong>
+                </span>
+                <span className={cn("font-bold tabular-nums", (tenant.dues ?? 0) > 0 ? "text-rose-600" : "text-slate-700")}>
+                  Dues {formatINR(tenant.dues ?? 0)}
+                </span>
               </div>
-              <div className="mt-3 flex flex-wrap gap-3 text-sm">
-                {typeof tenant.dues === "number" && (
-                  <span className={tenant.isOverdue || tenant.dues > 0 ? "text-rose-700 font-semibold" : "text-slate-600"}>
-                    Dues {formatINR(tenant.dues)}
-                  </span>
-                )}
-                {typeof tenant.autopayActive === "boolean" && (
-                  <span className="workspace-tag">
-                    {tenant.autopayActive ? "Autopay active" : "Autopay inactive"}
-                  </span>
-                )}
-              </div>
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-                <Link href={`/people/tenants/${tenant.id}`} className="workspace-button">
-                  View profile <ArrowUpRight className="size-4" />
+
+              <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                <Link href={`/people/tenants/${tenant.id}`} className="workspace-button flex-1 !min-h-8 text-xs">
+                  Profile 360°
                 </Link>
-                {!former && tenant.mobile && (
-                  <button className="workspace-button" onClick={() => setBalanceId(tenant.id)}>
-                    WhatsApp
-                  </button>
-                )}
                 {["ACTIVE", "NOTICE_PERIOD"].includes(tenant.status) && (
                   <button
-                    className="workspace-button"
+                    type="button"
                     onClick={() => setSelectedTenantForDue(tenant)}
+                    className="workspace-button primary flex-1 !min-h-8 text-xs"
                   >
-                    Add due
+                    + Dues
+                  </button>
+                )}
+                {!former && (
+                  <button
+                    type="button"
+                    onClick={() => setBalanceId(tenant.id)}
+                    aria-label="WhatsApp"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"
+                  >
+                    <MessageCircle className="h-4 w-4" />
                   </button>
                 )}
               </div>
-            </article>
+            </div>
           );
         })}
       </div>
 
       {(page > 1 || residents.data?.meta.hasMore) && (
-        <div className="mt-5 flex justify-end gap-2">
+        <div className="flex justify-end gap-2 pt-2">
           <button
+            type="button"
             className="workspace-button"
             disabled={page === 1}
             onClick={() => setPagination({ scope, page: page - 1 })}
@@ -699,6 +741,7 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
             Previous
           </button>
           <button
+            type="button"
             className="workspace-button"
             disabled={!residents.data?.meta.hasMore}
             onClick={() => setPagination({ scope, page: page + 1 })}
@@ -707,6 +750,75 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
           </button>
         </div>
       )}
+
+      {/* Right Slide-Over Quick Profile Drawer */}
+      <TenantQuickDrawer
+        tenantId={quickTenantId}
+        allTenantIds={rows.map((r) => r.id)}
+        onSelectTenant={(id) => setQuickTenantId(id)}
+        onClose={() => setQuickTenantId(null)}
+        onOpenReminder={(id) => {
+          setQuickTenantId(null);
+          setBalanceId(id);
+        }}
+      />
+
+      {/* Tenants Filters Drawer */}
+      <Dialog.Root open={filtersOpen} onOpenChange={setFiltersOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="workspace-overlay" />
+          <Dialog.Content className="workspace-drawer fixed top-0 right-0 bottom-0 z-70 flex w-full sm:w-[380px] flex-col border-l border-slate-200 bg-white shadow-2xl outline-none">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+              <Dialog.Title className="text-base font-bold text-slate-900">Tenant Filters</Dialog.Title>
+              <Dialog.Close className="workspace-icon" aria-label="Close filters">
+                <X className="h-4 w-4" />
+              </Dialog.Close>
+            </div>
+            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                  Created At
+                </label>
+                <select
+                  value={createdAtPreset}
+                  onChange={(e) => setCreatedAtPreset(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                >
+                  <option value="ALL">All Time</option>
+                  <option value="LAST_7_DAYS">Last 7 Days</option>
+                  <option value="LAST_30_DAYS">Last 30 Days</option>
+                  <option value="THIS_MONTH">This Month</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                  Sort By
+                </label>
+                <select
+                  value={sortBy ?? ""}
+                  onChange={(e) => setSortBy((e.target.value || undefined) as SortColumn | undefined)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                >
+                  <option value="">Default Order</option>
+                  <option value="name">Name</option>
+                  <option value="room">Room</option>
+                  <option value="rent">Rent</option>
+                  <option value="dues">Dues</option>
+                  <option value="checkOutDate">Check-out Date</option>
+                </select>
+              </div>
+            </div>
+            <div className="border-t border-slate-200 px-5 py-3.5 flex gap-2">
+              <button type="button" onClick={resetFilters} className="workspace-button flex-1">
+                Clear All
+              </button>
+              <button type="button" onClick={() => setFiltersOpen(false)} className="workspace-button primary flex-1">
+                Apply
+              </button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
 
       {balanceId && <BalanceActions id={balanceId} close={() => setBalanceId("")} />}
       {confirmation && (
@@ -718,7 +830,7 @@ export default function TenantDirectoryTable({ former = false }: { former?: bool
           }}
         />
       )}
-    </>
+    </div>
   );
 }
 
@@ -753,19 +865,12 @@ function BulkMoveOut({ ids, close }: { ids: string[]; close: (saved: boolean) =>
         <Dialog.Content className="workspace-dialog">
           <div className="flex justify-between gap-3">
             <div>
-              <Dialog.Title className="text-xl font-semibold">
-                Move out selected tenants
-              </Dialog.Title>
+              <Dialog.Title className="text-xl font-semibold">Move out selected tenants</Dialog.Title>
               <Dialog.Description className="mt-1 text-sm text-slate-600">
-                This closes {ids.length} {ids.length === 1 ? "stay" : "stays"} and releases the
-                assigned beds.
+                This closes {ids.length} {ids.length === 1 ? "stay" : "stays"} and releases the assigned beds.
               </Dialog.Description>
             </div>
-            <Dialog.Close
-              className="workspace-icon"
-              aria-label="Close move-out form"
-              disabled={moveOut.isPending}
-            >
+            <Dialog.Close className="workspace-icon" aria-label="Close move-out form" disabled={moveOut.isPending}>
               <X className="size-5" />
             </Dialog.Close>
           </div>
@@ -784,28 +889,15 @@ function BulkMoveOut({ ids, close }: { ids: string[]; close: (saved: boolean) =>
             }}
           >
             <fieldset className="space-y-4" disabled={moveOut.isPending}>
-              <label>
-                Move-out date
-                <input name="date" type="date" required />
-              </label>
-              <label>
-                Notes (optional)
-                <textarea name="notes" rows={2} maxLength={1000} />
-              </label>
+              <label>Move-out date<input name="date" type="date" required /></label>
+              <label>Notes (optional)<textarea name="notes" rows={2} maxLength={1000} /></label>
               <label style={{ display: "flex", alignItems: "center" }}>
-                <input className="max-w-4 accent-emerald-800" name="archive" type="checkbox" />{" "}
-                Archive records after move-out
+                <input className="max-w-4 accent-emerald-800" name="archive" type="checkbox" /> Archive records after move-out
               </label>
             </fieldset>
-            {moveOut.error && (
-              <p role="alert" className="mt-4 text-sm text-rose-700">
-                {moveOut.error.message}
-              </p>
-            )}
+            {moveOut.error && <p role="alert" className="mt-4 text-sm text-rose-700">{moveOut.error.message}</p>}
             <div className="mt-5 flex justify-end gap-2">
-              <Dialog.Close className="workspace-button" disabled={moveOut.isPending}>
-                Cancel
-              </Dialog.Close>
+              <Dialog.Close className="workspace-button" disabled={moveOut.isPending}>Cancel</Dialog.Close>
               <button className="workspace-button primary" disabled={moveOut.isPending}>
                 {moveOut.isPending ? "Saving…" : "Confirm move-out"}
               </button>

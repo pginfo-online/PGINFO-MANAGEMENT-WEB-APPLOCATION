@@ -2,17 +2,9 @@
 
 import React, { useState } from "react";
 import {
-  AlertCircle,
   Plus,
-  Bot,
-  Filter,
   CheckCircle2,
-  Clock,
-  User,
-  Phone,
-  MessageSquare,
-  Loader2,
-  ChevronRight,
+  Search,
 } from "lucide-react";
 import { usePropertyStore, useUiStore } from "@/lib/store";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -27,6 +19,7 @@ export default function ComplaintsView() {
   const queryClient = useQueryClient();
 
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [search, setSearch] = useState("");
 
   const scope = JSON.stringify([selectedPropertyId, statusFilter]);
   const [cursor, setCursor] = useState({scope, page: 1});
@@ -70,21 +63,29 @@ export default function ComplaintsView() {
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Maintenance Complaints</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Maintenance Complaints</h1>
           <p className="text-xs text-slate-500 mt-1">
-            Tenant service tickets, SLAs, plumber/electrician assignments, and resolutions
+            Tenant service tickets, SLAs, technician assignments, and resolutions
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto justify-end">
+          <label className="workspace-search max-w-xs">
+            <Search className="h-4 w-4" />
+            <input
+              aria-label="Search complaints"
+              placeholder="Search ticket or room..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </label>
           <button
             onClick={() => setAddComplaintOpen(true)}
-            className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-md shadow-amber-500/20 transition cursor-pointer"
+            className="workspace-button primary"
           >
             <Plus className="h-4 w-4" />
             <span>Add Complaint</span>
           </button>
-
         </div>
       </div>
 
@@ -97,7 +98,7 @@ export default function ComplaintsView() {
             className={cn(
               "px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer",
               statusFilter === s.id
-                ? "bg-blue-600 text-white shadow-xs"
+                ? "bg-[var(--primary)] text-white shadow-xs"
                 : "text-slate-600 hover:bg-white hover:text-slate-900"
             )}
           >

@@ -64,7 +64,7 @@ export default function MetersView() {
         <button
           disabled={!meters.length}
           onClick={() => { setSelectedMeterId(meters[0]?.id ?? ""); setIsAddReadingOpen(true); }}
-          className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-md shadow-blue-500/20 transition cursor-pointer"
+          className="workspace-button primary"
         >
           <Plus className="h-4 w-4" />
           <span>Record Meter Reading</span>
@@ -114,7 +114,7 @@ export default function MetersView() {
                 </div>
                 <div>
                   <span className="text-slate-400 block">Consumed</span>
-                  <span className="font-bold text-blue-600 text-sm">{consumed} units</span>
+                  <span className="font-bold text-[var(--primary)] text-sm">{consumed} units</span>
                 </div>
               </div>
 
@@ -151,8 +151,16 @@ export default function MetersView() {
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Select Meter
                 </label>
-                <select className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-white font-medium">
-                  <option value="meter-1">MTR-101-A (Room 101)</option>
+                <select
+                  value={selectedMeterId}
+                  onChange={(e) => setSelectedMeterId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-white font-medium"
+                >
+                  {meters.map((m: any) => (
+                    <option key={m.id} value={m.id}>
+                      {m.meterNumber} {m.room?.roomNumber ? `(Room ${m.room.roomNumber})` : ""}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -162,10 +170,11 @@ export default function MetersView() {
                 </label>
                 <input
                   type="number"
+                  step="0.01"
                   value={newReading}
                   onChange={(e) => setNewReading(e.target.value)}
                   required
-                  min="1680"
+                  min={Number(meters.find((m: any) => m.id === selectedMeterId)?.currentReading ?? 0)}
                   className="w-full rounded-xl border border-slate-200 p-2.5 text-sm font-bold text-slate-900"
                 />
               </div>
@@ -174,15 +183,16 @@ export default function MetersView() {
                 <button
                   type="button"
                   onClick={() => setIsAddReadingOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
+                  className="workspace-button"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold"
+                  disabled={reading.isPending}
+                  className="workspace-button primary"
                 >
-                  Save Reading & Split
+                  {reading.isPending ? "Saving…" : "Save Reading & Split"}
                 </button>
               </div>
             </form>

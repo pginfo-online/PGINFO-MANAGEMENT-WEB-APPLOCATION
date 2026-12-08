@@ -88,7 +88,7 @@ export default function BedAvailabilityGrid() {
                 </div>
                 <Link
                   href={`/property/rooms/${room.id}`}
-                  className="p-1 text-slate-400 hover:text-blue-600 transition"
+                  className="p-1 text-slate-400 hover:text-[var(--primary)] transition"
                 >
                   <ExternalLink className="h-4 w-4" />
                 </Link>
@@ -132,7 +132,7 @@ export default function BedAvailabilityGrid() {
                         {isVacant ? (
                           <Link
                             href={`/people/tenants/addTenant?propertyId=${propertyId}&roomId=${room.id}&bedId=${b.id}`}
-                            className="text-[11px] font-semibold text-blue-600 hover:underline mt-1 block"
+                            className="text-[11px] font-semibold text-[var(--primary)] hover:underline mt-1 block"
                           >
                             + Allocate
                           </Link>

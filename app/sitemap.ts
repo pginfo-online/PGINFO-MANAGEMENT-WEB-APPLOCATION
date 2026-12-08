@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://pginfo.business";
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.pginfo.in";
   const now = new Date();
 
   return [

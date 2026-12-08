@@ -1,37 +1,67 @@
 "use client";
 
-import React, { useState } from "react";
-import {
-  FileText,
-  Plus,
-  Trash2,
-  Calendar,
-  Filter,
-  DollarSign,
-  Loader2,
-} from "lucide-react";
-import { usePropertyStore, useUiStore } from "@/lib/store";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api/client";
-import { formatINR, formatDate, cn } from "@/lib/utils";
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronDown, ChevronUp, Edit3, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { api } from "@/lib/api/client";
+import { usePropertyStore, useUiStore } from "@/lib/store";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { formatDate, formatINR } from "@/lib/utils";
 import { ExpenseEditor, type ExpenseRecord } from "../drawers/AddExpenseModal";
+import KpiStrip, { type KpiStripItem } from "../layout/KpiStrip";
+import DateRangePicker, { type DateRangeValue } from "../layout/DateRangePicker";
+import { SmoothCollapse } from "../motion/MotionPrimitives";
 import { QueryError, Skeleton } from "../layout/WorkspaceUI";
 
 export default function ExpenseLedgerTable() {
   const { selectedPropertyId } = usePropertyStore();
   const { setAddExpenseOpen } = useUiStore();
   const queryClient = useQueryClient();
+  const propertyId = selectedPropertyId ?? undefined;
 
+  const [overviewOpen, setOverviewOpen] = useState(true);
+  const [kpiKey, setKpiKey] = useState<string | null>(null);
+  const [categoryId, setCategoryId] = useState("");
+  const [paymentMode, setPaymentMode] = useState("");
+  const [dateRange, setDateRange] = useState<DateRangeValue>({
+    preset: "ALL",
+    startDate: "",
+    endDate: "",
+  });
+  const startDate = dateRange.startDate;
+  const endDate = dateRange.endDate;
+  const [search, setSearch] = useState("");
+  const term = useDebouncedValue(search.trim().toLowerCase());
   const [editing, setEditing] = useState<ExpenseRecord>();
-  const [pagination, setPagination] = useState({ propertyId: selectedPropertyId, page: 1 });
-  const page = pagination.propertyId === selectedPropertyId ? pagination.page : 1;
-  const { data: expensesData, isLoading, error, refetch } = useQuery({
-    queryKey: ["expenses", selectedPropertyId, page],
-    queryFn: () => api.expenses.list({ propertyId: selectedPropertyId ?? undefined, page, limit: 25 }),
+
+  const scope = JSON.stringify([propertyId, categoryId, paymentMode, startDate, endDate, kpiKey]);
+  const [pagination, setPagination] = useState({ scope: "", page: 1 });
+  const page = pagination.scope === scope ? pagination.page : 1;
+
+  const categoriesQuery = useQuery({
+    queryKey: ["expenses", "categories"],
+    queryFn: api.expenses.listCategories,
   });
 
-  const expenses = expensesData?.data || [];
+  const summary = useQuery({
+    queryKey: ["money", "summary", propertyId],
+    queryFn: ({ signal }) => api.money.summary(propertyId, signal),
+  });
+
+  const expensesQuery = useQuery({
+    queryKey: ["expenses", propertyId, categoryId, paymentMode, startDate, endDate, page],
+    queryFn: () =>
+      api.expenses.list({
+        propertyId,
+        categoryId: categoryId || undefined,
+        paymentMode: paymentMode || undefined,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+        page,
+        limit: 25,
+      }),
+  });
 
   const deleteExpenseMutation = useMutation({
     mutationFn: (id: string) => api.expenses.delete(id),
@@ -46,108 +76,250 @@ export default function ExpenseLedgerTable() {
     },
   });
 
-  const totalExpense = expenses.reduce((acc, e) => acc + (e.amount || 0), 0);
+  const rawExpenses = expensesQuery.data?.data ?? [];
+  const expenses = rawExpenses.filter((e: any) => {
+    if (kpiKey) {
+      const catName = (e.category?.name ?? "").toLowerCase();
+      if (kpiKey === "salary" && !catName.includes("salary")) return false;
+      if (kpiKey === "rent" && !catName.includes("rent")) return false;
+      if (kpiKey === "electricity" && !catName.includes("electric")) return false;
+      if (kpiKey === "maintenance" && !catName.includes("maint")) return false;
+    }
+    if (!term) return true;
+    return (
+      e.description?.toLowerCase().includes(term) ||
+      e.category?.name?.toLowerCase().includes(term) ||
+      e.paidBy?.toLowerCase().includes(term) ||
+      e.paidTo?.toLowerCase().includes(term)
+    );
+  });
+
+  const s = summary.data;
+  const kpiItems: KpiStripItem[] = [
+    { key: "month", label: "This Month Expense", value: formatINR(s?.monthExpenses ?? 0), tone: "danger" },
+    { key: "total", label: "Total Expenses", value: formatINR(s?.totalExpenses ?? s?.monthExpenses ?? 0), tone: "neutral" },
+    { key: "salary", label: "Salary Expense", value: formatINR(s?.salaryExpenses ?? 0), tone: "primary" },
+    { key: "rent", label: "Rent Expense", value: formatINR(s?.rentExpenses ?? 0), tone: "warning" },
+    { key: "electricity", label: "Electricity Expense", value: formatINR(s?.electricityExpenses ?? 0), tone: "warning" },
+    { key: "maintenance", label: "Maintenance Expense", value: formatINR(s?.maintenanceExpenses ?? 0), tone: "primary" },
+  ];
 
   return (
-    <div className="space-y-6 pb-20 panel-enter">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Expense Ledger</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Cash outflow management tracking operational costs, utilities, and staff salaries
+    <div className="space-y-4 pb-12">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => setOverviewOpen((v) => !v)}
+          className="inline-flex items-center gap-1.5 text-lg sm:text-xl font-bold text-slate-900 cursor-pointer"
+        >
+          <span>Expense Overview</span>
+          {overviewOpen ? <ChevronUp className="h-4 w-4 text-slate-500" /> : <ChevronDown className="h-4 w-4 text-slate-500" />}
+        </button>
+
+        <div className="flex flex-wrap items-center gap-2.5 flex-1 justify-end">
+          <label className="workspace-search max-w-xs">
+            <Search className="h-4 w-4" />
+            <input
+              aria-label="Search expenses"
+              placeholder="Search description, paid to..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => setAddExpenseOpen(true)}
+            className="workspace-button primary"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Add an Expense</span>
+          </button>
+        </div>
+      </div>
+
+      <SmoothCollapse open={overviewOpen}>
+        <KpiStrip
+          items={kpiItems}
+          activeKey={kpiKey}
+          onSelect={(key) => setKpiKey(key === "total" ? null : key)}
+        />
+      </SmoothCollapse>
+
+      {/* Filters Row */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <p className="text-sm sm:text-base font-bold text-slate-900 tabular-nums">
+          {formatINR(expenses.reduce((sum: number, e: any) => sum + (e.amount || 0), 0))}{" "}
+          <span className="text-slate-400 font-normal">/</span> {expenses.length} Results
+        </p>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <DateRangePicker
+            ariaLabel="Expense Date Range"
+            value={dateRange}
+            onChange={setDateRange}
+          />
+          <select
+            aria-label="Expense category"
+            value={categoryId}
+            onChange={(e) => setCategoryId(e.target.value)}
+            className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer"
+          >
+            <option value="">All Categories</option>
+            {(categoriesQuery.data ?? []).map((cat: any) => (
+              <option key={cat.id} value={cat.id}>{cat.name}</option>
+            ))}
+          </select>
+          <select
+            aria-label="Payment mode"
+            value={paymentMode}
+            onChange={(e) => setPaymentMode(e.target.value)}
+            className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer"
+          >
+            <option value="">All Modes</option>
+            <option value="CASH">Cash</option>
+            <option value="UPI">UPI</option>
+            <option value="BANK_TRANSFER">Bank Transfer</option>
+            <option value="CHEQUE">Cheque</option>
+          </select>
+        </div>
+      </div>
+
+      {expensesQuery.error && (
+        <QueryError error={expensesQuery.error} retry={() => void expensesQuery.refetch()} />
+      )}
+      {expensesQuery.isPending && <Skeleton count={4} />}
+
+      {expensesQuery.isSuccess && expenses.length === 0 && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center">
+          <p className="text-sm font-bold text-slate-800">No expense vouchers found</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Click &quot;Add an Expense&quot; to record property operating expenses.
           </p>
         </div>
+      )}
 
-        <button
-          onClick={() => setAddExpenseOpen(true)}
-          className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-md shadow-rose-500/20 transition cursor-pointer"
-        >
-          <Plus className="h-4 w-4" />
-          <span>Add an Expense</span>
-        </button>
-      </div>
-
-      {error && <QueryError error={error} retry={() => void refetch()} />}
-      {expensesData && <div className="workspace-card p-4 text-sm text-slate-600">
-        <strong className="text-slate-900">{formatINR(totalExpense)}</strong> on this page · {expensesData.meta.total} expenses
-      </div>}
-
-      {/* Table Section */}
-      <div className="rounded-3xl bg-white border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                <th className="py-3.5 px-6">PAID ON</th>
-                <th className="py-3.5 px-6">CATEGORY</th>
-                <th className="py-3.5 px-6">AMOUNT</th>
-                <th className="py-3.5 px-6">PAYMENT MODE</th>
-                <th className="py-3.5 px-6">PAID BY</th>
-                <th className="py-3.5 px-6">PAID TO</th>
-                <th className="py-3.5 px-6 text-right">ACTION</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-sm">
-              {isLoading ? (
-                <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
-                    <Skeleton count={4} />
-                  </td>
-                </tr>
-              ) : expenses.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
-                    No expense vouchers recorded yet. Click &quot;Add an Expense&quot; above to log one.
-                  </td>
-                </tr>
-              ) : (
-                expenses.map((e) => (
-                  <tr key={e.id} className="hover:bg-slate-50/70 transition">
-                    <td className="py-4 px-6 text-xs text-slate-600 font-medium">
-                      {formatDate(e.expenseDate)}
-                    </td>
-                    <td className="py-4 px-6">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-                        {e.category?.name || "Operational"}
-                      </span>
-                    </td>
-                    <td className="py-4 px-6 font-bold text-slate-900">
-                      {formatINR(e.amount)}
-                    </td>
-                    <td className="py-4 px-6 text-xs text-slate-700">
-                      {e.paymentMode}
-                    </td>
-                    <td className="py-4 px-6 text-xs text-slate-700 font-medium">
-                      {e.paidBy || "—"}
-                    </td>
-                    <td className="py-4 px-6 text-xs text-slate-700">
-                      {e.paidTo || "—"}
-                    </td>
-                    <td className="py-4 px-6 text-right">
-                      <button className="workspace-button mr-2" onClick={() => setEditing(e)}>Edit</button>
-                      <button aria-label="Delete expense" disabled={deleteExpenseMutation.isPending}
-                        onClick={() => {
-                          if (confirm("Delete this expense voucher?")) {
-                            deleteExpenseMutation.mutate(e.id);
-                          }
-                        }}
-                        className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </td>
+      {expenses.length > 0 && (
+        <>
+          <div className="hidden lg:block rounded-2xl border border-slate-200/90 bg-white shadow-2xs overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <th className="py-3.5 px-5">Paid On</th>
+                    <th className="py-3.5 px-5">Category</th>
+                    <th className="py-3.5 px-5">Description</th>
+                    <th className="py-3.5 px-5">Amount</th>
+                    <th className="py-3.5 px-5">Payment Mode</th>
+                    <th className="py-3.5 px-5">Paid By / To</th>
+                    <th className="py-3.5 px-5 text-right">Action</th>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {expenses.map((e: any) => (
+                    <tr key={e.id} className="hover:bg-[var(--secondary)]/35 transition">
+                      <td className="py-3.5 px-5 text-xs font-medium text-slate-600">
+                        {formatDate(e.expenseDate)}
+                      </td>
+                      <td className="py-3.5 px-5">
+                        <span className="inline-flex items-center rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-xs font-semibold text-[var(--accent-foreground)]">
+                          {e.category?.name || "Operational"}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-5 font-medium text-slate-800 max-w-xs truncate">
+                        {e.description}
+                      </td>
+                      <td className="py-3.5 px-5 font-bold text-rose-600 tabular-nums">
+                        {formatINR(e.amount)}
+                      </td>
+                      <td className="py-3.5 px-5 text-xs text-slate-700">
+                        {e.paymentMode?.replaceAll("_", " ")}
+                      </td>
+                      <td className="py-3.5 px-5 text-xs text-slate-600">
+                        {[e.paidBy, e.paidTo].filter(Boolean).join(" → ") || "—"}
+                      </td>
+                      <td className="py-3.5 px-5">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setEditing(e)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" /> Edit
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Delete expense"
+                            disabled={deleteExpenseMutation.isPending}
+                            onClick={() => {
+                              if (confirm("Delete this expense voucher?")) {
+                                deleteExpenseMutation.mutate(e.id);
+                              }
+                            }}
+                            className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 transition cursor-pointer"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="grid gap-3 lg:hidden">
+            {expenses.map((e: any) => (
+              <div key={e.id} className="rounded-2xl border border-slate-200/90 bg-white p-4 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="inline-flex rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent-foreground)]">
+                      {e.category?.name || "Operational"}
+                    </span>
+                    <p className="mt-1.5 text-sm font-bold text-slate-900">{e.description}</p>
+                    <p className="text-xs text-slate-500">{formatDate(e.expenseDate)} · {e.paymentMode?.replaceAll("_", " ")}</p>
+                  </div>
+                  <strong className="text-base font-bold text-rose-600 tabular-nums">
+                    {formatINR(e.amount)}
+                  </strong>
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button type="button" onClick={() => setEditing(e)} className="workspace-button !min-h-8 text-xs">Edit</button>
+                  <button
+                    type="button"
+                    onClick={() => { if (confirm("Delete this expense voucher?")) deleteExpenseMutation.mutate(e.id); }}
+                    className="workspace-button !min-h-8 text-xs text-rose-600"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {(page > 1 || expensesQuery.data?.meta.hasMore) && (
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            className="workspace-button"
+            disabled={page === 1}
+            onClick={() => setPagination({ scope, page: page - 1 })}
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            className="workspace-button"
+            disabled={!expensesQuery.data?.meta.hasMore}
+            onClick={() => setPagination({ scope, page: page + 1 })}
+          >
+            Next
+          </button>
         </div>
-      </div>
-      {(page > 1 || expensesData?.meta.hasMore) && <div className="flex justify-end gap-2">
-        <button className="workspace-button" disabled={page === 1} onClick={() => setPagination({ propertyId: selectedPropertyId, page: page - 1 })}>Previous</button>
-        <button className="workspace-button" disabled={!expensesData?.meta.hasMore} onClick={() => setPagination({ propertyId: selectedPropertyId, page: page + 1 })}>Next</button>
-      </div>}
+      )}
+
       {editing && <ExpenseEditor expense={editing} close={() => setEditing(undefined)} />}
     </div>
   );

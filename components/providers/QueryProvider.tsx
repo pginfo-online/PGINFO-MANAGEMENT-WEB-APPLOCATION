@@ -3,6 +3,7 @@
 import React, { useState, useSyncExternalStore } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
+import { AppMotionConfig } from "@/components/motion/MotionPrimitives";
 import { ApiError } from "@/lib/api/client";
 import { getServerThemePreference, getThemePreference, subscribeToTheme } from "@/lib/theme-preference";
 
@@ -26,9 +27,11 @@ export default function QueryProvider({
   );
 
   return (
-    <QueryClientProvider client={queryClient}>
-      {children}
-      <Toaster theme={theme} position="top-right" richColors closeButton />
-    </QueryClientProvider>
+    <AppMotionConfig>
+      <QueryClientProvider client={queryClient}>
+        {children}
+        <Toaster theme={theme} position="top-right" richColors closeButton />
+      </QueryClientProvider>
+    </AppMotionConfig>
   );
 }

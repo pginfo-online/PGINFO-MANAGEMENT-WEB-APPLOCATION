@@ -111,8 +111,8 @@ export function PropertyOverviewSection({
                 key={prop.id}
                 className={`min-w-[270px] sm:min-w-[300px] max-w-[320px] shrink-0 snap-start rounded-2xl border p-4 transition ${
                   isSelected
-                    ? "border-blue-500 bg-blue-50/20 ring-1 ring-blue-500/30"
-                    : "border-slate-200/90 bg-white hover:border-slate-300 hover:shadow-sm"
+                    ? "border-[var(--primary)] bg-[var(--accent)]/30 ring-1 ring-[var(--primary)]/30"
+                    : "border-slate-200/90 bg-white hover:border-[var(--workspace-selected)] hover:shadow-sm"
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -121,7 +121,7 @@ export function PropertyOverviewSection({
                     onClick={() => onSelectProperty(prop.id, prop.name)}
                     className="text-left group cursor-pointer"
                   >
-                    <h3 className="text-base font-bold text-slate-900 group-hover:text-blue-700 transition">
+                    <h3 className="text-base font-bold text-slate-900 group-hover:text-[var(--primary)] transition">
                       {prop.name}
                     </h3>
                   </button>
@@ -284,7 +284,7 @@ export function OccupancyDonutCard({
               type="button"
               onClick={() => setMode("units")}
               className={`rounded-lg px-3 py-1 text-xs font-semibold transition cursor-pointer ${
-                mode === "units" ? "bg-slate-900 text-white shadow-xs" : "text-slate-600 hover:text-slate-900"
+                mode === "units" ? "bg-[var(--primary)] text-white shadow-xs" : "text-slate-600 hover:text-slate-900"
               }`}
             >
               Units
@@ -293,7 +293,7 @@ export function OccupancyDonutCard({
               type="button"
               onClick={() => setMode("beds")}
               className={`rounded-lg px-3 py-1 text-xs font-semibold transition cursor-pointer ${
-                mode === "beds" ? "bg-slate-900 text-white shadow-xs" : "text-slate-600 hover:text-slate-900"
+                mode === "beds" ? "bg-[var(--primary)] text-white shadow-xs" : "text-slate-600 hover:text-slate-900"
               }`}
             >
               Beds
@@ -362,9 +362,9 @@ export function OccupancyDonutCard({
           <p className="text-base font-bold text-rose-600 tabular-nums">{current.underNotice}</p>
           <p className="mt-0.5 text-[11px] font-medium text-rose-600 leading-tight">Under Notice</p>
         </div>
-        <div className="rounded-xl bg-blue-50/90 px-2.5 py-3 text-center">
-          <p className="text-base font-bold text-blue-700 tabular-nums">{current.underNoticeWithBooking}</p>
-          <p className="mt-0.5 text-[11px] font-medium text-blue-700 leading-tight">
+        <div className="rounded-xl bg-[var(--accent)]/60 px-2.5 py-3 text-center">
+          <p className="text-base font-bold text-[var(--primary)] tabular-nums">{current.underNoticeWithBooking}</p>
+          <p className="mt-0.5 text-[11px] font-medium text-[var(--accent-foreground)] leading-tight">
             Under Notice with Booking
           </p>
         </div>
@@ -532,7 +532,7 @@ export function FinancialsAccordionCard({
                     </div>
                   ))}
                   <div className="pt-1 border-t border-slate-200/70">
-                    <Link href={row.href} className="font-semibold text-blue-600 hover:underline">
+                    <Link href={row.href} className="font-semibold text-[var(--primary)] hover:underline">
                       Open {row.label.toLowerCase()} ledger →
                     </Link>
                   </div>
@@ -730,7 +730,7 @@ export function IssuesAndReportsRow({
             <p className="mt-2.5 text-xs font-medium text-slate-500">
               No active complaints in this view
             </p>
-            <Link href="/property/complaints" className="mt-2 text-xs font-semibold text-blue-600 hover:underline">
+            <Link href="/property/complaints" className="mt-2 text-xs font-semibold text-[var(--primary)] hover:underline">
               Open complaints board →
             </Link>
           </div>
@@ -755,7 +755,7 @@ export function IssuesAndReportsRow({
         <div>
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-base sm:text-lg font-bold text-slate-900">Upcoming Reports</h2>
-            <Link href="/reports" className="text-xs font-semibold text-blue-600 hover:underline">
+            <Link href="/reports" className="text-xs font-semibold text-[var(--primary)] hover:underline">
               All Reports →
             </Link>
           </div>
@@ -769,7 +769,7 @@ export function IssuesAndReportsRow({
             <div className="mt-4 flex flex-wrap justify-center gap-2">
               <Link
                 href="/reports"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-950 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-900 transition"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 py-2 text-xs font-semibold text-white hover:opacity-90 transition"
               >
                 <span>Open Reports Center</span>
                 <ChevronRight className="h-3.5 w-3.5" />

@@ -44,6 +44,15 @@ interface UiState {
   isPropertySelectorOpen: boolean;
   setPropertySelectorOpen: (open: boolean) => void;
 
+  isNotificationsOpen: boolean;
+  setNotificationsOpen: (open: boolean) => void;
+
+  isShortcutsOpen: boolean;
+  setShortcutsOpen: (open: boolean) => void;
+
+  isMobileAllOpen: boolean;
+  setMobileAllOpen: (open: boolean) => void;
+
   isAddRentDuesOpen: boolean;
   setAddRentDuesOpen: (open: boolean) => void;
   selectedTenantForDue: any | null;
@@ -72,12 +81,10 @@ interface UiState {
   isAddPropertyOpen: boolean;
   setAddPropertyOpen: (open: boolean) => void;
 
-  // Edit room modal state
   isEditRoomOpen: boolean;
   selectedRoomForEdit: any | null;
   setEditRoomOpen: (open: boolean, room?: any) => void;
 
-  // Room details right drawer state
   isRoomDrawerOpen: boolean;
   selectedRoomForDrawer: any | null;
   setRoomDrawerOpen: (open: boolean, room?: any) => void;
@@ -89,6 +96,15 @@ export const useUiStore = create<UiState>((set) => ({
 
   isPropertySelectorOpen: false,
   setPropertySelectorOpen: (open) => set({ isPropertySelectorOpen: open }),
+
+  isNotificationsOpen: false,
+  setNotificationsOpen: (open) => set({ isNotificationsOpen: open }),
+
+  isShortcutsOpen: false,
+  setShortcutsOpen: (open) => set({ isShortcutsOpen: open }),
+
+  isMobileAllOpen: false,
+  setMobileAllOpen: (open) => set({ isMobileAllOpen: open }),
 
   isAddPropertyOpen: false,
   setAddPropertyOpen: (open) => set({ isAddPropertyOpen: open }),

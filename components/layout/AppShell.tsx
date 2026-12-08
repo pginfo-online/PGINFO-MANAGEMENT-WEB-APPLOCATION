@@ -6,12 +6,15 @@ import { usePathname, useRouter } from "next/navigation";
 import Header from "@/components/layout/Header";
 import Sidebar from "@/components/layout/Sidebar";
 import MobileBottomNav from "@/components/layout/MobileBottomNav";
+import ScrollFab from "@/components/layout/ScrollFab";
 import { Skeleton } from "./WorkspaceUI";
 import { usePropertyStore, useUiStore } from "@/lib/store";
 import { authStorage } from "@/lib/api/client";
 
 const GlobalSearchDialog = dynamic(() => import("@/components/layout/GlobalSearchDialog"));
 const PropertySelectorModal = dynamic(() => import("@/components/layout/PropertySelectorModal"));
+const NotificationsDrawer = dynamic(() => import("@/components/layout/NotificationsDrawer"));
+const ShortcutsModal = dynamic(() => import("@/components/layout/ShortcutsModal"));
 const AddRentDuesDrawer = dynamic(() => import("@/components/drawers/AddRentDuesDrawer"));
 const CollectPaymentDrawer = dynamic(() => import("@/components/drawers/CollectPaymentDrawer"));
 const AddExpenseModal = dynamic(() => import("@/components/drawers/AddExpenseModal"));
@@ -58,6 +61,8 @@ export default function AppShell({ children }: AppShellProps) {
   const isAddStaffOpen = useUiStore((state) => state.isAddStaffOpen);
   const isSearchOpen = useUiStore((state) => state.isSearchOpen);
   const isPropertySelectorOpen = useUiStore((state) => state.isPropertySelectorOpen);
+  const isNotificationsOpen = useUiStore((state) => state.isNotificationsOpen);
+  const isShortcutsOpen = useUiStore((state) => state.isShortcutsOpen);
   const isAddRentDuesOpen = useUiStore((state) => state.isAddRentDuesOpen);
   const isReceivePaymentOpen = useUiStore((state) => state.isReceivePaymentOpen);
   const isAddExpenseOpen = useUiStore((state) => state.isAddExpenseOpen);
@@ -72,6 +77,7 @@ export default function AppShell({ children }: AppShellProps) {
     pathname === "/" ||
     pathname === "/login" ||
     pathname === "/signup" ||
+    pathname === "/join" ||
     pathname === "/rent/autopay";
 
   useEffect(() => {
@@ -82,23 +88,52 @@ export default function AppShell({ children }: AppShellProps) {
   }, [hasSession, isPublicRoute, router]);
 
   if (isPublicRoute) return children;
-  if (!hasSession) return <main className="mx-auto max-w-5xl p-8"><Skeleton layout="cards" count={8} /></main>;
+  if (!hasSession) {
+    return (
+      <main className="mx-auto max-w-5xl p-8">
+        <Skeleton layout="cards" count={8} />
+      </main>
+    );
+  }
 
   return (
-    <div className="workspace-shell">
-      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:z-[100] focus:bg-white focus:p-3">Skip to content</a>
-      <Sidebar />
-      <div className="min-w-0 lg:ml-[14rem]">
-        <Header />
-        <main id="main-content" className="mx-auto max-w-screen-2xl px-4 pt-5 pb-24 sm:px-7 sm:pt-8 lg:px-9 lg:pb-10">
-          <div key={pathname} className="workspace-enter">{children}</div>
+    <div className="workspace-shell min-h-screen flex flex-col">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:z-[100] focus:bg-white focus:p-3"
+      >
+        Skip to content
+      </a>
+
+      {/* Sticky Top Gradient Header */}
+      <Header />
+
+      {/* Collapsible Left Rail + Main Workspace */}
+      <div className="flex flex-1 min-w-0">
+        <Sidebar />
+        <main
+          id="main-content"
+          className="flex-1 min-w-0 lg:pl-[var(--sidebar-collapsed-width)]"
+        >
+          <div className="mx-auto max-w-[1600px] px-3 sm:px-6 pt-4 pb-24 lg:pb-10">
+            <div key={pathname} className="workspace-enter">
+              {children}
+            </div>
+          </div>
         </main>
       </div>
+
+      {/* Scroll Up/Down Floating Pill */}
+      <ScrollFab />
+
+      {/* Mobile 5-Tab Bottom Navigation: Home, Money, All, People, Property */}
       <MobileBottomNav />
 
       {/* Global Drawers & Modals */}
       {isPropertySelectorOpen && <PropertySelectorModal />}
       {isSearchOpen && <GlobalSearchDialog />}
+      {isNotificationsOpen && <NotificationsDrawer />}
+      {isShortcutsOpen && <ShortcutsModal />}
       {isAddRentDuesOpen && <AddRentDuesDrawer />}
       {isReceivePaymentOpen && <CollectPaymentDrawer />}
       {isAddExpenseOpen && <AddExpenseModal />}

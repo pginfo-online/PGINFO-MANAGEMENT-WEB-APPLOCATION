@@ -170,7 +170,7 @@ export default function LeadsView() {
                       <div className="inline-flex items-center gap-2">
                         {lead.status !== "CONVERTED" && lead.status !== "LOST" && (
                           <Link
-                            href={`/people/tenants/addTenant?name=${encodeURIComponent(lead.name)}&mobile=${lead.mobile}`}
+                            href={`/people/tenants/addTenant?name=${encodeURIComponent(lead.name)}&mobile=${lead.mobile}${lead.propertyId ? `&propertyId=${encodeURIComponent(lead.propertyId)}` : ""}`}
                             className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition"
                           >
                             <UserPlus className="h-3.5 w-3.5" />
@@ -219,7 +219,7 @@ export default function LeadsView() {
               <div className="flex items-center gap-2">
                 {lead.status !== "CONVERTED" && lead.status !== "LOST" && (
                   <Link
-                    href={`/people/tenants/addTenant?name=${encodeURIComponent(lead.name)}&mobile=${lead.mobile}`}
+                    href={`/people/tenants/addTenant?name=${encodeURIComponent(lead.name)}&mobile=${lead.mobile}${lead.propertyId ? `&propertyId=${encodeURIComponent(lead.propertyId)}` : ""}`}
                     className="workspace-button"
                   >
                     Onboard

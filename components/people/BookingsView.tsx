@@ -167,7 +167,7 @@ export default function BookingsView() {
                             <div className="inline-flex items-center justify-end gap-2">
                               <Link
                                 href={checkInHref}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 shadow-xs transition"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--primary)] text-white text-xs font-semibold hover:opacity-90 shadow-xs transition"
                               >
                                 <UserCheck className="h-3.5 w-3.5" />
                                 <span>Check-in Now</span>

@@ -37,10 +37,12 @@ import { usePropertyStore, useUiStore } from "@/lib/store";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api/client";
 import { formatINR, cn } from "@/lib/utils";
+import { compareFloors, compareNatural } from "@/lib/sorting";
 import { toast } from "sonner";
 import ChooseBedsModal from "@/components/drawers/ChooseBedsModal";
 import RoomDrawer from "@/components/drawers/RoomDrawer";
 import { PageHeading, QueryError, Skeleton } from "../layout/WorkspaceUI";
+import { SmoothCollapse } from "../motion/MotionPrimitives";
 
 export default function RoomsInventoryTable() {
   const queryClient = useQueryClient();
@@ -48,7 +50,7 @@ export default function RoomsInventoryTable() {
   const { setAddRoomOpen, setEditRoomOpen, setPropertySelectorOpen } = useUiStore();
 
   // Collapsible Overview Cards state
-  const [isOverviewExpanded, setIsOverviewExpanded] = useState(false);
+  const [isOverviewExpanded, setIsOverviewExpanded] = useState(true);
 
   // Filters
   const [search, setSearch] = useState("");
@@ -89,7 +91,7 @@ export default function RoomsInventoryTable() {
   const page = cursor.scope === scope ? cursor.page : 1;
   const {data: rooms, isLoading: isRoomsLoading, error: roomsError, refetch} = useQuery({
     queryKey: ["rooms", propertyId, "inventory", params, page],
-    queryFn: ({signal}) => api.rooms.page(propertyId, {...params, page, limit: 30}, signal), enabled: !!propertyId,
+    queryFn: ({signal}) => api.rooms.page(propertyId, {...params, page, limit: 100}, signal), enabled: !!propertyId,
   });
   const floors = useQuery({queryKey: ["rooms", propertyId, "floors"], queryFn: ({signal}) => api.rooms.floors(propertyId, signal), enabled: !!propertyId});
 
@@ -159,12 +161,14 @@ export default function RoomsInventoryTable() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  const distinctFloors = floors.data ?? [];
+  const distinctFloors = useMemo(
+    () => [...(floors.data ?? [])].sort(compareFloors),
+    [floors.data]
+  );
   const filteredRooms = roomList ?? [];
   const computedStats = statsData ?? {};
-  // Group rooms by floor or section matching ref-1 & video
+  // Group rooms naturally by floor and sort rooms within each floor cleanly
   const groupedRooms = useMemo(() => {
-    const groups: { label: string; rooms: any[] }[] = [];
     const floorMap = new Map<string, any[]>();
 
     filteredRooms.forEach((r: any) => {
@@ -175,15 +179,30 @@ export default function RoomsInventoryTable() {
       floorMap.get(f)!.push(r);
     });
 
-    floorMap.forEach((roomsOnFloor, floorName) => {
-      groups.push({
+    const dir = sortOrder === "desc" ? -1 : 1;
+    return Array.from(floorMap.entries())
+      .sort(([floorA], [floorB]) => compareFloors(floorA, floorB))
+      .map(([floorName, roomsOnFloor]) => ({
         label: floorName,
-        rooms: roomsOnFloor,
-      });
-    });
-
-    return groups;
-  }, [filteredRooms]);
+        rooms: [...roomsOnFloor].sort((a: any, b: any) => {
+          if (sortField === "rentAmount") {
+            const rentCmp = ((a.rentAmount ?? 0) - (b.rentAmount ?? 0)) * dir;
+            if (rentCmp !== 0) return rentCmp;
+          } else if (sortField === "occupancy") {
+            const occA = (a.beds ?? []).filter(
+              (bed: any) => bed.status === "OCCUPIED" || bed.status === "RESERVED"
+            ).length;
+            const occB = (b.beds ?? []).filter(
+              (bed: any) => bed.status === "OCCUPIED" || bed.status === "RESERVED"
+            ).length;
+            const occCmp = (occA - occB) * dir;
+            if (occCmp !== 0) return occCmp;
+          }
+          const roomCmp = compareNatural(a.roomNumber, b.roomNumber) * dir;
+          return roomCmp !== 0 ? roomCmp : String(a.id).localeCompare(String(b.id));
+        }),
+      }));
+  }, [filteredRooms, sortField, sortOrder]);
 
   // Sort toggle handler
   const handleSort = (field: "roomNumber" | "occupancy" | "rentAmount") => {
@@ -321,10 +340,10 @@ export default function RoomsInventoryTable() {
         <div className="flex items-center gap-2">
           <button
             onClick={() => setIsOverviewExpanded(!isOverviewExpanded)}
-            className="flex items-center gap-2 text-2xl font-bold text-slate-900 tracking-tight hover:text-blue-600 transition cursor-pointer select-none group"
+            className="flex items-center gap-2 text-xl sm:text-2xl font-bold text-slate-900 tracking-tight hover:text-[var(--primary)] transition cursor-pointer select-none group"
           >
             <span>Rooms Overview</span>
-            <div className="h-6 w-6 rounded-lg bg-slate-100 flex items-center justify-center text-slate-500 group-hover:bg-blue-50 group-hover:text-blue-600 transition">
+            <div className="h-6 w-6 rounded-lg bg-slate-100 flex items-center justify-center text-slate-500 group-hover:bg-[var(--accent)] group-hover:text-[var(--primary)] transition">
               {isOverviewExpanded ? (
                 <ChevronUp className="h-4 w-4" />
               ) : (
@@ -335,9 +354,9 @@ export default function RoomsInventoryTable() {
         </div>
 
         {/* Right Header: Search & Action Buttons */}
-        <div className="flex items-center gap-2.5 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
           {/* Search Room Input with ⌘F Badge */}
-          <div className="relative flex-1 sm:w-72">
+          <div className="relative flex-1 min-w-[180px] sm:w-72">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <input
               id="room-search-input"
@@ -345,7 +364,7 @@ export default function RoomsInventoryTable() {
               placeholder="Search room..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-2xl bg-white border border-slate-200 pl-9 pr-14 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-brand shadow-xs"
+              className="w-full rounded-xl bg-white border border-slate-200 pl-9 pr-14 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-brand shadow-xs"
             />
             <div className="absolute right-2.5 top-2 flex items-center gap-1 text-[10px] font-semibold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded-md pointer-events-none border border-slate-200">
               <span>⌘</span>
@@ -353,21 +372,19 @@ export default function RoomsInventoryTable() {
             </div>
           </div>
 
-          {/* Cleaning Checklist Button */}
-
-
           {/* Timeline Button */}
           <Link
             href="/property/bed-availability"
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-brand brand-hover text-on-brand text-xs font-semibold shadow-md shadow-blue-500/20 transition cursor-pointer shrink-0"
+            className="workspace-button !min-h-9 text-xs"
           >
-            <span>Bed availability</span>
+            <Calendar className="h-3.5 w-3.5 text-[var(--primary)]" />
+            <span>Timeline</span>
           </Link>
 
           {/* Add Room Button */}
           <button
             onClick={() => setAddRoomOpen(true)}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold shadow-md shadow-blue-500/25 transition cursor-pointer shrink-0"
+            className="workspace-button primary !min-h-9 text-xs"
           >
             <Plus className="h-4 w-4" />
             <span>Add Room</span>
@@ -376,15 +393,7 @@ export default function RoomsInventoryTable() {
       </div>
 
       {/* 2. Collapsible Statistics Cards matching ref-1 & video frame 26 */}
-      <div
-        hidden={!isOverviewExpanded}
-        className={cn(
-          "overflow-hidden transition-all duration-300 ease-in-out",
-          isOverviewExpanded
-            ? "max-h-[500px] opacity-100"
-            : "max-h-0 opacity-0 pointer-events-none m-0"
-        )}
-      >
+      <SmoothCollapse open={isOverviewExpanded}>
         <div className="flex items-stretch gap-3 overflow-x-auto no-scrollbar py-1">
           {/* All Toggle Card */}
           <button
@@ -392,7 +401,7 @@ export default function RoomsInventoryTable() {
             className={cn(
               "p-4 min-w-[120px] rounded-2xl border transition text-left cursor-pointer select-none shrink-0 flex flex-col justify-between",
               kpiFilter === null
-                ? "bg-blue-50/80 border-brand ring-1 ring-brand"
+                ? "bg-[var(--accent)]/60 border-[var(--primary)] ring-1 ring-[var(--primary)]/30"
                 : "bg-white border-slate-200/80 hover:border-slate-300 shadow-xs"
             )}
           >
@@ -437,7 +446,7 @@ export default function RoomsInventoryTable() {
             );
           })}
         </div>
-      </div>
+      </SmoothCollapse>
 
       {/* 3. Results Count & Dropdown Filter Row matching ref-1 */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
@@ -576,8 +585,8 @@ export default function RoomsInventoryTable() {
         })}
       </div>
 
-      {/* 5. Rooms Table */}
-      <div className="rounded-3xl bg-white border border-slate-200/80 shadow-xs overflow-hidden">
+      {/* 5. Rooms Table (Desktop) */}
+      <div className="hidden lg:block rounded-2xl bg-white border border-slate-200/80 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -672,7 +681,7 @@ export default function RoomsInventoryTable() {
                                 />
                               </div>
                               <div className="flex items-center gap-2">
-                                <span className="font-bold text-sm text-slate-900 group-hover:text-blue-600 transition">
+                                <span className="font-bold text-sm text-slate-900 group-hover:text-[var(--primary)] transition">
                                   {room.roomNumber} {room.isDisabledForRent && <small className="workspace-tag">Rent disabled</small>}
                                 </span>
                                 <div
@@ -806,6 +815,99 @@ export default function RoomsInventoryTable() {
             </tbody>
           </table>
         </div>
+      </div>
+
+      {/* Mobile Floor-Grouped Room Cards */}
+      <div className="grid gap-3 lg:hidden">
+        {isRoomsLoading ? (
+          <Skeleton layout="cards" count={4} />
+        ) : groupedRooms.length === 0 ? (
+          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+            No rooms found.
+          </div>
+        ) : (
+          groupedRooms.map((group) => (
+            <div key={group.label} className="space-y-2.5">
+              <h3 className="px-1 text-xs font-bold uppercase tracking-wider text-[var(--primary)]">
+                {group.label}
+              </h3>
+              {group.rooms.map((room: any) => {
+                const beds = room.beds || [];
+                const vacantCount = beds.filter((bed: any) => availableBed(room, bed)).length;
+                return (
+                  <div
+                    key={room.id}
+                    onClick={() => {
+                      setSelectedRoomForDrawer(room);
+                      setIsDrawerOpen(true);
+                    }}
+                    className="rounded-2xl border border-slate-200/90 bg-white p-4 space-y-3 shadow-2xs cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-bold text-slate-900">
+                          Room {room.roomNumber}{" "}
+                          {room.isDisabledForRent && (
+                            <span className="workspace-tag ml-1">Rent disabled</span>
+                          )}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {room.sharingType?.replaceAll("_", " ")} · {vacantCount}/{beds.length} vacant
+                        </p>
+                      </div>
+                      <strong className="text-sm font-bold text-slate-900 tabular-nums">
+                        {formatINR(room.rentAmount)}
+                      </strong>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {beds.map((bed: any) => {
+                        const isOccupied =
+                          bed.status === "OCCUPIED" ||
+                          bed.status === "RESERVED" ||
+                          (bed.residents && bed.residents.length > 0);
+                        return (
+                          <span
+                            key={bed.id}
+                            className={cn(
+                              "inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold",
+                              isOccupied
+                                ? "bg-rose-50 text-rose-700"
+                                : "bg-emerald-50 text-emerald-700"
+                            )}
+                          >
+                            <Bed className="h-3 w-3" /> {bed.bedNumber}
+                          </span>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex gap-2 pt-1" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        disabled={vacantCount === 0}
+                        onClick={() => {
+                          setSelectedRoomForChooseBeds(room);
+                          setIsChooseBedsOpen(true);
+                        }}
+                        className="workspace-button primary flex-1 !min-h-8 text-xs disabled:opacity-45"
+                      >
+                        <UserPlus className="h-3.5 w-3.5" /> Add Tenant
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditRoomOpen(true, room)}
+                        className="workspace-button !min-h-8 text-xs"
+                      >
+                        Edit
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ))
+        )}
       </div>
 
       {(page > 1 || rooms?.meta.hasMore) && <nav className="flex justify-end gap-2" aria-label="Inventory pages">

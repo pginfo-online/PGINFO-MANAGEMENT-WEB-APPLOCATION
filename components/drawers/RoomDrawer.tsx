@@ -533,14 +533,14 @@ export default function RoomDrawer({
                   className="fixed inset-0 z-40"
                   onClick={() => setIsFabMenuOpen(false)}
                 />
-                <div className="absolute bottom-16 right-6 z-50 w-52 rounded-2xl bg-brand text-on-brand shadow-2xl p-1.5 space-y-0.5 border border-blue-400/30 panel-enter">
+                <div className="absolute bottom-16 right-6 z-50 w-52 rounded-2xl bg-brand text-on-brand shadow-2xl p-1.5 space-y-0.5 border border-white/20 panel-enter">
                   <button
                     disabled={!vacantBeds.length}
                     onClick={() => {
                       setIsFabMenuOpen(false);
                       onOpenChooseBeds?.(room);
                     }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold hover:bg-blue-600 rounded-xl transition text-left cursor-pointer"
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold hover:bg-white/15 rounded-xl transition text-left cursor-pointer"
                   >
                     <UserPlus className="h-4 w-4" />
                     <span>Add Tenant</span>
@@ -548,7 +548,7 @@ export default function RoomDrawer({
 
                   <button
                     onClick={handleOpenEdit}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold hover:bg-blue-600 rounded-xl transition text-left cursor-pointer"
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold hover:bg-white/15 rounded-xl transition text-left cursor-pointer"
                   >
                     <Edit className="h-4 w-4" />
                     <span>Edit</span>
@@ -559,7 +559,7 @@ export default function RoomDrawer({
                       setIsFabMenuOpen(false);
                       handleShare();
                     }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold hover:bg-blue-600 rounded-xl transition text-left cursor-pointer"
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold hover:bg-white/15 rounded-xl transition text-left cursor-pointer"
                   >
                     <Share2 className="h-4 w-4" />
                     <span>Share</span>
@@ -567,7 +567,7 @@ export default function RoomDrawer({
 
                   <button
                     onClick={() => disableRentMutation.mutate()}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold hover:bg-blue-600 rounded-xl transition text-left cursor-pointer"
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold hover:bg-white/15 rounded-xl transition text-left cursor-pointer"
                   >
                     <Ban className="h-4 w-4" />
                     <span>
@@ -577,13 +577,13 @@ export default function RoomDrawer({
 
                   <button
                     onClick={() => publishMutation.mutate()}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold hover:bg-blue-600 rounded-xl transition text-left cursor-pointer"
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold hover:bg-white/15 rounded-xl transition text-left cursor-pointer"
                   >
                     <EyeOff className="h-4 w-4" />
                     <span>{room.isPublished ? "Unpublish" : "Publish"}</span>
                   </button>
 
-                  <div className="pt-1 border-t border-blue-400/40">
+                  <div className="pt-1 border-t border-white/15">
                     <button
                       onClick={handleDelete}
                       className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-600/40 rounded-xl transition text-left cursor-pointer"

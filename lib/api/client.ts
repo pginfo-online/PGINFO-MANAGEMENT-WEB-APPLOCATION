@@ -428,10 +428,12 @@ interface PayoutAccount {
 
 export interface Lead {
   id: string;
+  propertyId?: string;
   name: string;
   mobile: string;
   email?: string;
   status: string;
+  source?: string;
   notes?: string;
   budget?: number;
   visitScheduledAt?: string;
@@ -641,8 +643,12 @@ export const api = {
   // Dashboard
   dashboard: {
     activity: (entityType: "Resident" | "Room" | "Property", entityId: string, signal?: AbortSignal, page = 1) =>
-      request<OffsetPage<{ id: string; action: string; createdAt: string }>>(
+      request<OffsetPage<{ id: string; action: string; createdAt: string; metadata?: Record<string, unknown>; actor?: string | null }>>(
         `/dashboard/activity?${queryString({ entityType, entityId, page })}`, { signal }
+      ),
+    notifications: (params: { entityType?: string; search?: string; page?: number; limit?: number } = {}, signal?: AbortSignal) =>
+      request<OffsetPage<{ id: string; action: string; entityType?: string | null; entityId?: string | null; metadata?: Record<string, unknown>; createdAt: string; actor?: string | null }>>(
+        `/dashboard/notifications?${queryString(params)}`, { signal }
       ),
     getMetrics: (propertyId?: string, period?: { month: number; year: number; fy?: "true" }, signal?: AbortSignal) => {
       const q = `?${queryString({ propertyId, ...period })}`;
@@ -704,7 +710,7 @@ export const api = {
       }),
     locations: (signal?: AbortSignal) => request<Record<string, string[]>>("/properties/locations", { signal }),
     selector: (params: {search?: string; page?: number; limit?: number} = {}, signal?: AbortSignal) =>
-      request<OffsetPage<{id: string; name: string; type: string; city?: string; roomCount: number}>>(
+      request<OffsetPage<{id: string; name: string; type: string; city?: string; state?: string; addressLine2?: string | null; roomCount: number; bedCount?: number; tenantCount?: number}>>(
         `/properties?${queryString({...params, view: "selector"})}`, {signal}),
     list: (params?: { search?: string; status?: string; type?: string; page?: number; limit?: number }) => {
       const sp = new URLSearchParams();
@@ -773,10 +779,52 @@ export const api = {
       idempotencyKey: string; allocations: { billingRecordId: string; amount: number }[];
     }) => request("/money/payments", { method: "POST", body: JSON.stringify(payload) }),
     summary: (propertyId?: string, signal?: AbortSignal) =>
-      request<{ allDues: number; monthCollection: number; monthExpenses: number; reconciliationCount: number; reconciliationAmount: number }>(
+      request<{
+        allDues: number;
+        currentDues: number;
+        futureDues?: number;
+        overdueDues?: number;
+        todayDues?: number;
+        monthDues: number;
+        monthRentDues?: number;
+        monthElectricityDues?: number;
+        monthDepositDues?: number;
+        unpaidRent: number;
+        unpaidDeposits?: number;
+        totalCollection?: number;
+        todayCollection?: number;
+        monthUnattributedCollection?: number;
+        monthCollection: number;
+        monthDuesCollection?: number;
+        monthRentCollection?: number;
+        monthElectricityCollection?: number;
+        monthDepositCollection?: number;
+        monthExpenses: number;
+        totalExpenses?: number;
+        salaryExpenses?: number;
+        rentExpenses?: number;
+        electricityExpenses?: number;
+        maintenanceExpenses?: number;
+        reconciliationCount: number;
+        reconciliationAmount: number;
+      }>(
         `/money/summary?${queryString({ propertyId })}`, { signal }
       ),
-    dues: (params: { propertyId?: string; page: number; search?: string }, signal?: AbortSignal) =>
+    dues: (
+      params: {
+        propertyId?: string;
+        page: number;
+        limit?: number;
+        search?: string;
+        sort?: "DATE_ASC" | "DATE_DESC" | "ROOM" | "AMOUNT_DESC" | "AMOUNT_ASC";
+        date?: "ALL" | "TODAY" | "YESTERDAY" | "7_DAYS" | "THIS_MONTH" | "30_DAYS" | "3_MONTHS" | "6_MONTHS" | "CUSTOM";
+        startDate?: string;
+        endDate?: string;
+        defaulter?: "ALL" | "RENT" | "OTHER";
+        type?: "RENT" | "SECURITY_DEPOSIT" | "ELECTRICITY" | "WIFI" | "MAINTENANCE" | "OTHER";
+      },
+      signal?: AbortSignal,
+    ) =>
       request<OffsetPage<ResidentDue>>(`/money/dues?${queryString(params)}`, { signal }),
   },
 
@@ -940,6 +988,11 @@ export const api = {
       search?: string;
       status?: string;
       mode?: string;
+      collectionType?: string;
+      startDate?: string;
+      endDate?: string;
+      sortBy?: "collectionDate" | "amount" | "tenant";
+      sortOrder?: "asc" | "desc";
       page?: number;
       limit?: number;
     }, signal?: AbortSignal) => {
@@ -949,6 +1002,11 @@ export const api = {
       if (params?.propertyId) sp.set("propertyId", params.propertyId);
       if (params?.status) sp.set("status", params.status);
       if (params?.mode) sp.set("mode", params.mode);
+      if (params?.collectionType) sp.set("collectionType", params.collectionType);
+      if (params?.startDate) sp.set("startDate", params.startDate);
+      if (params?.endDate) sp.set("endDate", params.endDate);
+      if (params?.sortBy) sp.set("sortBy", params.sortBy);
+      if (params?.sortOrder) sp.set("sortOrder", params.sortOrder);
       if (params?.page) sp.set("page", String(params.page));
       if (params?.limit) sp.set("limit", String(params.limit || 50));
       const qs = sp.toString() ? `?${sp.toString()}` : "";
@@ -1212,9 +1270,52 @@ export const api = {
       request<any>(`/templates/${templateId}/render/${residentId}`),
   },
 
+  // Uploads
+  uploads: {
+    upload: (file: File, purpose: "payment-proof" | "expense-receipt" | "complaint" | "tenant-document") => {
+      const form = new FormData();
+      form.append("file", file);
+      return request<{ url: string; publicId?: string }>(`/uploads?purpose=${encodeURIComponent(purpose)}`, {
+        method: "POST",
+        body: form,
+      });
+    },
+  },
+
   // Reviews
   reviews: {
-    insights: () => request<any>("/reviews/insights"),
-    surveys: () => request<any[]>("/reviews/surveys"),
+    insights: (propertyId?: string) => request<any>(`/reviews/insights?${queryString({ propertyId })}`),
+    surveys: (propertyId?: string) => request<any>(`/reviews/surveys?${queryString({ propertyId })}`),
+    responses: (propertyId?: string) => request<any>(`/reviews/responses?${queryString({ propertyId })}`),
+    createSurvey: (data: any) => request<any>("/reviews/surveys", { method: "POST", body: JSON.stringify(data) }),
+    sendSurvey: (surveyId: string, data: any) => request<any>(`/reviews/surveys/${surveyId}/send`, { method: "POST", body: JSON.stringify(data) }),
+  },
+
+  // Public QR Self-Onboarding (unauthenticated)
+  publicJoin: {
+    context: (propertyId: string, roomId?: string, signal?: AbortSignal) =>
+      request<{
+        property: { id: string; name: string; type: string; address: string };
+        selectedRoom: { id: string; roomNumber: string; floor: string; sharingType: string; rentAmount: number } | null;
+        availableRooms: { id: string; roomNumber: string; floor: string; sharingType: string; rentAmount: number }[];
+      }>(`/public/join/${propertyId}?${queryString({ roomId })}`, { signal }),
+    submit: (payload: {
+      propertyId: string;
+      roomId?: string;
+      name: string;
+      mobile: string;
+      email?: string;
+      tenantType?: string;
+      moveInDate?: string;
+      sharingPreference?: string;
+      notes?: string;
+    }) =>
+      request<{
+        id: string;
+        status: string;
+        propertyName: string;
+        roomNumber: string | null;
+        message: string;
+      }>("/public/join", { method: "POST", body: JSON.stringify(payload) }),
   },
 };
